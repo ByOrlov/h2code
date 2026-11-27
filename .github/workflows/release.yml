@@ -100,8 +100,14 @@ jobs:
         # a single `crosspack build macos` — the Intel cross-compile is a
         # gated matrix step there (H2CODE_BUILD_INTEL=1).
         include:
+          # Pinned images, not -latest: ubuntu-latest flipped to Ubuntu 26.04
+          # (x86_64 leg started failing Nov 23) and macos-latest flipped to
+          # macOS 26 (darwin leg started failing Nov 1) while these builds
+          # pass on the older images — the pinned aarch64/windows legs kept
+          # green through both migrations. Unpin only after 26.04/macOS 26
+          # support is verified per leg.
           - target: x86_64-linux
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
             crosspack_target: ubuntu-24.04
             archive: tar.gz
           - target: aarch64-linux
@@ -109,7 +115,7 @@ jobs:
             crosspack_target: ubuntu-24.04
             archive: tar.gz
           - target: darwin
-            runner: macos-latest
+            runner: macos-15
             crosspack_target: macos
             archive: tar.gz
           - target: x86_64-windows
