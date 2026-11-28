@@ -12,6 +12,8 @@ en:
     turn_complete: "Turn complete"
     cancelled: "Cancelled"
     network_failure: "Network failure"
+    network_waiting: "Network offline — waiting for connectivity to auto-continue…"
+    network_restored: "Network connection restored — sending “Continue please”…"
     forced_cancel: "Forced cancel after %{seconds}s: the turn did not respond to interruption (possible network stall). The interface was reset; the stalled request continues in the background."
     working: "Working"
     idle: "Idle"

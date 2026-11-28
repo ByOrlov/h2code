@@ -118,6 +118,22 @@ module H2code
               rescue ex : Loop::NetworkFailureError
                 socket.emit("error", {"text" => JSON::Any.new(ex.message.to_s)})
                 socket.emit("turn", {"phase" => JSON::Any.new("ended"), "ok" => JSON::Any.new(false)})
+                # Network-event auto-resume (mirror of the TUI supervisor):
+                # park until the OS reports a network change, then requeue
+                # the nonstop nudge through the normal prompt intake so it
+                # lands in the Telegram chat as a user message.
+                spawn(name: "resident-network-resume") do
+                  monitor = Loop::NetworkMonitor.instance
+                  resumed = monitor.auto_resume?(@agent.abort_controller,
+                                                 @agent.provider.base_url) do
+                    socket.emit("error", {"text" => JSON::Any.new(H2code.t("status.network_waiting"))})
+                  end
+                  next unless resumed
+                  sleep Loop::NetworkMonitor.resume_delay
+                  socket.emit("error", {"text" => JSON::Any.new(H2code.t("status.network_restored"))})
+                  next if @exit_requested
+                  deliver(Loop::Agent::NONSTOP_NUDGE)
+                end
               rescue ex
                 socket.emit("error", {"text" => JSON::Any.new("#{ex.class}: #{ex.message}")})
                 socket.emit("turn", {"phase" => JSON::Any.new("ended"), "ok" => JSON::Any.new(false)})

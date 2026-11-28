@@ -100,6 +100,7 @@ require "./context/undo"
 require "./context/overflow"
 require "./context/compaction"
 require "./loop/retry"
+require "./loop/network_monitor"
 require "./profiled_memory"
 require "./loop/events"
 require "./loop/abort"
@@ -803,77 +804,105 @@ module H2code
       thinking_open = false
       pending_calls = {} of String => {String, String}
 
+      # Network-failure auto-resume: when the turn dies with a network
+      # error, park until the OS reports a network change (a system event,
+      # not a timer), then rerun the turn with the nonstop nudge — the
+      # same "Continue please" message the nonstop mode sends.
+      prompt_text = prompt
+      result : Loop::TurnResult? = nil
       begin
-        result = agent.run_goal_turn(prompt, system_prompt) do |event|
-          case event.type
-          when .step_begin?
-            assistant_buf.clear
-          when .thinking_delta?
-            unless thinking_open
-              puts
-              thinking_open = true
+        loop do
+          begin
+            result = agent.run_goal_turn(prompt_text, system_prompt) do |event|
+              case event.type
+              when .step_begin?
+                assistant_buf.clear
+              when .thinking_delta?
+                unless thinking_open
+                  puts
+                  thinking_open = true
+                end
+                print event.text.colorize.fore(:light_gray).dim
+                STDOUT.flush
+              when .text_delta?
+                if thinking_open
+                  puts
+                  puts
+                  thinking_open = false
+                end
+                unless assistant_open
+                  print " ● ".colorize.fore(:light_gray).dim
+                  assistant_open = true
+                end
+                assistant_buf << event.text
+                print event.text.colorize.fore(:light_gray).dim
+                STDOUT.flush
+              when .assistant_text?
+                data = {"content" => JSON::Any.new(assistant_buf.to_s)} of String => JSON::Any
+                if (t = event.thinking) && !t.empty?
+                  data["thinking"] = JSON::Any.new(t)
+                end
+                store.append("assistant.text", data)
+                if assistant_open
+                  puts
+                  puts
+                  assistant_open = false
+                end
+              when .tool_call_start?
+                store.append("tool.call", {
+                  "tool_call_id" => JSON::Any.new(event.tool_call_id),
+                  "tool_name"    => JSON::Any.new(event.tool_name),
+                  "arguments"    => JSON::Any.new(event.tool_args),
+                })
+                pending_calls[event.tool_call_id] = {event.tool_name, event.tool_args}
+              when .tool_result?
+                store.append("tool.result", {
+                  "tool_call_id" => JSON::Any.new(event.tool_call_id),
+                  "content"      => JSON::Any.new(event.text),
+                })
+                if assistant_open
+                  puts
+                  puts
+                  assistant_open = false
+                end
+                name, args = pending_calls.delete(event.tool_call_id) || {"Tool", ""}
+                render_tool_block(name, args, event.text, event.is_error?)
+                if line = CLI.ram_tracer.line(name, event.text.bytesize, event.is_error?)
+                  puts line.colorize.yellow
+                end
+              when .info?
+                puts "[#{event.text}]".colorize.yellow
+              when .error?
+                STDERR.puts H2code.t("errors.generic", message: event.text).colorize.red
+              end
             end
-            print event.text.colorize.fore(:light_gray).dim
-            STDOUT.flush
-          when .text_delta?
-            if thinking_open
-              puts
-              puts
-              thinking_open = false
+
+            break
+          rescue ex : Loop::NetworkFailureError
+            puts "\n#{ex.message}".colorize.yellow
+            monitor = Loop::NetworkMonitor.instance
+            resumed = monitor.auto_resume?(nil, agent.provider.base_url) do
+              puts "[#{H2code.t("status.network_waiting")}]".colorize.yellow
             end
-            unless assistant_open
-              print " ● ".colorize.fore(:light_gray).dim
-              assistant_open = true
+            unless resumed
+              status_tracker.transition!(Notify::AgentStatus::Done, H2code.t("status.network_failure"))
+              status_tracker.transition!(Notify::AgentStatus::Idle)
+              break
             end
-            assistant_buf << event.text
-            print event.text.colorize.fore(:light_gray).dim
-            STDOUT.flush
-          when .assistant_text?
-            data = {"content" => JSON::Any.new(assistant_buf.to_s)} of String => JSON::Any
-            if (t = event.thinking) && !t.empty?
-              data["thinking"] = JSON::Any.new(t)
-            end
-            store.append("assistant.text", data)
-            if assistant_open
-              puts
-              puts
-              assistant_open = false
-            end
-          when .tool_call_start?
-            store.append("tool.call", {
-              "tool_call_id" => JSON::Any.new(event.tool_call_id),
-              "tool_name"    => JSON::Any.new(event.tool_name),
-              "arguments"    => JSON::Any.new(event.tool_args),
-            })
-            pending_calls[event.tool_call_id] = {event.tool_name, event.tool_args}
-          when .tool_result?
-            store.append("tool.result", {
-              "tool_call_id" => JSON::Any.new(event.tool_call_id),
-              "content"      => JSON::Any.new(event.text),
-            })
-            if assistant_open
-              puts
-              puts
-              assistant_open = false
-            end
-            name, args = pending_calls.delete(event.tool_call_id) || {"Tool", ""}
-            render_tool_block(name, args, event.text, event.is_error?)
-            if line = CLI.ram_tracer.line(name, event.text.bytesize, event.is_error?)
-              puts line.colorize.yellow
-            end
-          when .info?
-            puts "[#{event.text}]".colorize.yellow
-          when .error?
-            STDERR.puts H2code.t("errors.generic", message: event.text).colorize.red
+            sleep Loop::NetworkMonitor.resume_delay
+            puts "[#{H2code.t("status.network_restored")}]".colorize.yellow
+            prompt_text = Loop::Agent::NONSTOP_NUDGE
           end
         end
 
-        puts
-        puts "#{H2code.t("info.done", steps: result.steps)}" \
-             "#{result.usage.total_tokens} tokens)".colorize.fore(C_SUCCESS)
-        puts
-        status_tracker.transition!(Notify::AgentStatus::Done, H2code.t("status.turn_complete"))
-        status_tracker.transition!(Notify::AgentStatus::Idle)
+        if (r = result)
+          puts
+          puts "#{H2code.t("info.done", steps: r.steps)}" \
+               "#{r.usage.total_tokens} tokens)".colorize.fore(C_SUCCESS)
+          puts
+          status_tracker.transition!(Notify::AgentStatus::Done, H2code.t("status.turn_complete"))
+          status_tracker.transition!(Notify::AgentStatus::Idle)
+        end
       rescue ex : Loop::UserCancellationError
         agent.context.add_user(H2code.t("status.interrupted"))
         puts H2code.t("info.interrupted_by_user").colorize.yellow
@@ -2055,6 +2084,24 @@ module H2code
           app.show_interrupted
         rescue ex : Loop::NetworkFailureError
           app.show_interrupted(ex.message.to_s)
+          # Network-event auto-resume: park a supervisor fiber until the OS
+          # reports a network change (macOS notify / Linux netlink /
+          # Windows NotifyIpInterfaceChange), then deliver the same
+          # "Continue please" nudge the nonstop mode uses. Esc still wins:
+          # the park polls the abort controller and gives up silently.
+          spawn(name: "network-resume") do
+            monitor = Loop::NetworkMonitor.instance
+            resumed = monitor.auto_resume?(agent.abort_controller,
+                                           agent.provider.base_url) do
+              app.add_message("system", H2code.t("status.network_waiting"))
+              app.dirty!
+            end
+            next unless resumed && app.running?
+            sleep Loop::NetworkMonitor.resume_delay
+            app.add_message("system", H2code.t("status.network_restored"))
+            app.dirty!
+            app.deliver_external_prompt(Loop::Agent::NONSTOP_NUDGE)
+          end
         rescue ex
           ExceptionHandler.report(ex, "interactive turn")
           app.on_event(Loop::Event.error(ex.message.to_s))

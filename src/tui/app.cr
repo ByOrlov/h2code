@@ -87,6 +87,12 @@ module H2code
       # The turn callback normally installed by `run`; a property so tests
       # and embedded drivers can install one without entering the event loop.
       property run_turn_cb : (String, Bool, Array(LLM::ContentPart)? -> Nil)? = nil
+      # True while the main TUI loop is live. Background supervisors (the
+      # network auto-resume fiber) check it before delivering prompts into
+      # an already-shut-down UI.
+      def running? : Bool
+        @running
+      end
       # Media pasted into the input box (Ctrl+V). Placeholders in the editor
       # text resolve against this store on submit — see MediaAttachmentStore.
       property media_store : MediaAttachmentStore = MediaAttachmentStore.new

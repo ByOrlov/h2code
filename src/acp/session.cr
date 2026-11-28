@@ -67,22 +67,51 @@ module H2code
         spawn(name: "acp-prompt-#{@id}") do
           @turn_mutex.synchronize do
             @busy = true
+            # Network-failure auto-resume: park until the OS reports a
+            # network change (system event, not a timer), then rerun the
+            # turn with the nonstop nudge. The ACP client sees one
+            # long-running request that completes once the network is
+            # back; an editor cancel aborts the park through the agent's
+            # abort controller. (`retry` is unavailable inside a block,
+            # hence the explicit loop.)
+            prompt_text = text
+            done = false
             begin
-              run_turn(text)
-              drain_external_prompts
-              # Turn completed normally
-              stop = @cancelled ? "cancelled" : "end_turn"
-              result_channel.send(build_prompt_response(stop)) unless result_channel.closed?
-            rescue ex : Loop::UserCancellationError
-              @cancelled = true
-              result_channel.send(build_prompt_response("cancelled")) unless result_channel.closed?
-            rescue ex : Loop::NetworkFailureError
-              STDERR.puts "[acp] network error in session #{@id}: #{ex.message}"
-              result_channel.send(build_prompt_response("end_turn")) unless result_channel.closed?
-            rescue ex
-              STDERR.puts "[acp] error in session #{@id}: #{ex}"
-              ex.backtrace.each { |b| STDERR.puts "  #{b}" } if ENV["H2CODE_DEBUG"]?
-              result_channel.send(build_prompt_response("end_turn")) unless result_channel.closed?
+              until done
+                begin
+                  run_turn(prompt_text)
+                  drain_external_prompts
+                  # Turn completed normally
+                  stop = @cancelled ? "cancelled" : "end_turn"
+                  result_channel.send(build_prompt_response(stop)) unless result_channel.closed?
+                  done = true
+                rescue ex : Loop::UserCancellationError
+                  @cancelled = true
+                  result_channel.send(build_prompt_response("cancelled")) unless result_channel.closed?
+                  done = true
+                rescue ex : Loop::NetworkFailureError
+                  STDERR.puts "[acp] network error in session #{@id}: #{ex.message}"
+                  monitor = Loop::NetworkMonitor.instance
+                  resumed = monitor.auto_resume?(@agent.abort_controller,
+                                                 @agent.provider.base_url) do
+                    STDERR.puts "[acp] waiting for network — session #{@id}"
+                  end
+                  if resumed
+                    sleep Loop::NetworkMonitor.resume_delay
+                    STDERR.puts "[acp] network restored — continuing session #{@id}"
+                    prompt_text = Loop::Agent::NONSTOP_NUDGE
+                    next
+                  end
+                  stop = @cancelled ? "cancelled" : "end_turn"
+                  result_channel.send(build_prompt_response(stop)) unless result_channel.closed?
+                  done = true
+                rescue ex
+                  STDERR.puts "[acp] error in session #{@id}: #{ex}"
+                  ex.backtrace.each { |b| STDERR.puts "  #{b}" } if ENV["H2CODE_DEBUG"]?
+                  result_channel.send(build_prompt_response("end_turn")) unless result_channel.closed?
+                  done = true
+                end
+              end
             ensure
               @busy = false
             end
