@@ -36,6 +36,11 @@ require "socket"
 {% end %}
 
 {% if flag?(:linux) %}
+  # RTNETLINK constants and the sockaddr_nl layout. The libc calls go
+  # through LibC: redeclaring socket/bind here with another signature is
+  # a compile error (Crystal checks C fun consistency across libs), and
+  # the lib constants are Int32 while LibC funs take Int/SocklenT — the
+  # struct fields are UInt16/UInt32 — so the call sites cast explicitly.
   private lib LibNetlink
     AF_NETLINK    = 16
     SOCK_RAW      = 3
@@ -52,10 +57,6 @@ require "socket"
       nl_pid    : UInt32
       nl_groups : UInt32
     end
-
-    fun socket(domain : Int32, type : Int32, protocol : Int32) : Int32
-    fun bind(fd : Int32, addr : SockAddrNL*, addrlen : Int32) : Int32
-    fun close(fd : Int32) : Int32
   end
 {% end %}
 
@@ -250,23 +251,22 @@ module H2code
 
       {% if flag?(:linux) %}
         private def start_linux : Bool
-          fd = LibNetlink.socket(LibNetlink::AF_NETLINK, LibNetlink::SOCK_RAW,
-                                 LibNetlink::NETLINK_ROUTE)
+          fd = LibC.socket(LibNetlink::AF_NETLINK.to_i64!, LibNetlink::SOCK_RAW.to_i64!,
+                           LibNetlink::NETLINK_ROUTE.to_i64!)
           return false if fd < 0
 
           addr = LibNetlink::SockAddrNL.new
-          addr.nl_family = LibNetlink::AF_NETLINK
-          addr.nl_groups = LibNetlink::RTMGRP_LINK |
-                           LibNetlink::RTMGRP_IPV4_IFADDR |
-                           LibNetlink::RTMGRP_IPV4_ROUTE |
-                           LibNetlink::RTMGRP_IPV6_IFADDR
-          if LibNetlink.bind(fd, pointerof(addr), sizeof(LibNetlink::SockAddrNL)) < 0
-            LibNetlink.close(fd)
+          addr.nl_family = LibNetlink::AF_NETLINK.to_u16!
+          addr.nl_groups = (LibNetlink::RTMGRP_LINK | LibNetlink::RTMGRP_IPV4_IFADDR |
+                            LibNetlink::RTMGRP_IPV4_ROUTE | LibNetlink::RTMGRP_IPV6_IFADDR).to_u32!
+          if LibC.bind(fd, pointerof(addr).as(LibC::Sockaddr*),
+                       sizeof(LibNetlink::SockAddrNL).to_u64!) < 0
+            LibC.close(fd)
             return false
           end
 
           spawn(name: "netmon:linux") do
-            io = IO::FileDescriptor.new(fd, blocking: false)
+            io = IO::FileDescriptor.new(fd.to_i32!, blocking: false)
             buf = Bytes.new(4096)
             loop do
               begin
