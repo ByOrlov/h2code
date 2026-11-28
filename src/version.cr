@@ -1,10 +1,16 @@
 module H2code
   # Rolling-release version: "YYYY.MM.DD.N" releases (e.g. "2026.07.31.1")
   # or post-commit auto-tags "YYYY.MM.DD-<secs>" (e.g. "2026.09.11-53466").
-  # Set at build time via the H2CODE_VERSION env var (CI injects the git tag;
-  # Rake tasks resolve it from `git describe --tags` for local builds).
-  # Builds without the var fall back to "0.0.0-dev".
-  VERSION = {{ (env("H2CODE_VERSION") || "0.0.0-dev") }}
+  # Set at build time via env vars, in priority order:
+  #   1. H2CODE_VERSION — explicit override (CI injects the git tag; Rake
+  #      tasks resolve it from `git describe --tags` for local builds);
+  #   2. SHARD_VERSION — set by carat when it builds this shard: the
+  #      release tag name for a tagged install (the same thing CI injects
+  #      into release builds), version+git.commit.<sha> for a HEAD install,
+  #      so binaries built through the package manager embed a real
+  #      version too.
+  # Builds without either fall back to "0.0.0-dev".
+  VERSION = {{ (env("H2CODE_VERSION") || env("SHARD_VERSION") || "0.0.0-dev") }}
   # Build timestamp. Crystal has no compile-time -D flag like C, so we read
   # it from the SOURCE_DATE_EPOCH env var at build time when present (repro
   # builds set this); otherwise fall back to "dev".
