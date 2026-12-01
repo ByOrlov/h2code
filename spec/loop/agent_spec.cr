@@ -293,10 +293,18 @@ describe H2code::Loop::Agent do
         stop_reason: "end_turn",
         text: "resumed after compaction",
       ),
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("all done")] of H2code::LLM::MessagePart,
+        stop_reason: "end_turn",
+        text: "all done",
+      ),
     ]))
 
     memory = H2code::Context::Memory.new
-    memory.max_context_tokens = 150
+    # 300-token window: small enough for the pre-seeded history to trip the
+    # 90% near-limit gate, large enough that the compacted dump (+ the nudge)
+    # stays well under it — no re-compaction inside the same turn.
+    memory.max_context_tokens = 300
     memory.add_user("question " + "with plenty of padding " * 30)
     memory.add_assistant_parts(
       [H2code::LLM::ThinkContent.new("deep reasoning " * 40)] of H2code::LLM::ContentPart,
@@ -312,10 +320,19 @@ describe H2code::Loop::Agent do
     result = agent.run_turn("wrap up", "system prompt") { |e| events << e }
 
     result.stop_reason.should eq("end_turn")
-    # Exactly one provider chat: the resumed step. No summarizer request —
-    # non-Kimi providers compact locally.
-    provider.chat_count.should eq(1)
+    # Exactly two provider chats: the post-compaction step and the
+    # post-nudge step. No summarizer request — non-Kimi providers compact
+    # locally.
+    provider.chat_count.should eq(2)
     events.any?(&.type.compaction_completed?).should be_true
+    # The first text-only reply to the dump's "Please continue." must not
+    # end the turn: exactly one resume nudge fires between the two steps.
+    result.steps.should eq(2)
+    nudges = events.select { |e| e.type.user_message? }
+                   .map(&.text)
+                   .select(&.==(H2code::Loop::Agent::POST_COMPACTION_NUDGE))
+    nudges.size.should eq(1)
+    memory.messages.map(&.text).should contain(H2code::Loop::Agent::POST_COMPACTION_NUDGE)
     # The compacted history holds only user inputs and assistant answers.
     memory.history.map(&.message.role).should_not contain("tool")
     memory.history.each do |cm|
@@ -323,9 +340,51 @@ describe H2code::Loop::Agent do
       (cm.message.tool_calls || [] of H2code::LLM::ToolCall).empty?.should be_true
     end
     # The regular system prompt keeps being sent (identity block appended).
-    provider.captured_system_prompts.size.should eq(1)
+    provider.captured_system_prompts.size.should eq(2)
     provider.captured_system_prompts.first.should_not be_nil
     provider.captured_system_prompts.first.not_nil!.should start_with("system prompt")
+  end
+
+  it "does not leak the post-compaction nudge into later turns" do
+    provider = H2code::LLM::MockProvider.new([
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("resumed after compaction")] of H2code::LLM::MessagePart,
+        stop_reason: "end_turn",
+        text: "resumed after compaction",
+      ),
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("all done")] of H2code::LLM::MessagePart,
+        stop_reason: "end_turn",
+        text: "all done",
+      ),
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("next turn answer")] of H2code::LLM::MessagePart,
+        stop_reason: "end_turn",
+        text: "next turn answer",
+      ),
+    ])
+
+    memory = H2code::Context::Memory.new
+    memory.max_context_tokens = 300
+    memory.add_user("question " + "with plenty of padding " * 50)
+
+    tools = H2code::Tools::Registry.new
+    permission = H2code::Permission::Manager.new(H2code::Permission::Mode::Yolo)
+    agent = H2code::Loop::Agent.new(provider, memory, tools, permission)
+
+    # First turn: compaction fires, the nudge is sent and consumed.
+    agent.run_turn("wrap up", "system prompt") { }
+
+    # Second turn: far from the limit, so no compaction — a single text-only
+    # step must end the turn with no stale nudge.
+    events = [] of H2code::Loop::Event
+    result = agent.run_turn("again", "system prompt") { |e| events << e }
+
+    result.steps.should eq(1)
+    events.select { |e| e.type.user_message? }
+          .map(&.text)
+          .select(&.==(H2code::Loop::Agent::POST_COMPACTION_NUDGE))
+          .size.should eq(0)
   end
 
   it "hot-swaps the provider at runtime via swap_provider!" do

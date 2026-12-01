@@ -46,6 +46,12 @@ module H2code
       # stop never masquerades as the current one.
       getter last_finish_reason : String = ""
       @busy : Bool = false
+      # A local compaction ran during the current turn and its resume nudge
+      # (POST_COMPACTION_NUDGE) has not been sent yet. Set by
+      # `trigger_compaction` (local path, completed); reset at the start of
+      # every turn and consumed by the nudge itself — the nudge fires at
+      # most once per turn even if compaction repeats.
+      @pending_compaction_nudge : Bool = false
 
       def busy? : Bool
         @busy
@@ -93,6 +99,16 @@ module H2code
       # its only job is to wake a glitched/stalled model, not to steer it.
       NONSTOP_NUDGE = "Continue please"
 
+      # One-shot resume nudge after a local (summarizer-less) compaction.
+      # `compact_simple` restarts the conversation over a dialogue dump that
+      # ends with "Please continue." — models typically answer that with a
+      # text-only description of what they will do next, which the loop
+      # treats as a genuine end_turn: the turn ends and the interrupted task
+      # never resumes (the chat visibly breaks off right after the compaction
+      # message). Send exactly one explicit resume instruction; a second
+      # tool-less end_turn is then honored as the model's real done signal.
+      POST_COMPACTION_NUDGE = "Continue the interrupted task now — resume the actual work with your tools. Do not merely describe what you plan to do; if the task is already complete, answer with the final result."
+
       def initialize(@provider : LLM::Provider,
                      @context : Context::Memory,
                      @tools : Tools::Registry,
@@ -126,11 +142,17 @@ module H2code
         # finish signal.
         @last_finish_reason = ""
 
+        @pending_compaction_nudge = false
+
         total_usage = LLM::Usage.new
         steps = 0
         sys_prompt = system_prompt
         cancelled = false
         return_value : TurnResult? = nil
+        # The post-compaction nudge fires at most once per turn: a second
+        # compaction inside the same turn (tiny window still near the limit
+        # after the dump) must not re-arm it.
+        compaction_nudge_sent = false
 
         # The begin/ensure wraps the ENTIRE turn body (including context setup
         # and injection) so turn_end is guaranteed no matter where an exception
@@ -228,6 +250,19 @@ module H2code
               if nonstop? && incomplete_finish?(step_result)
                 @context.add_user(NONSTOP_NUDGE)
                 on_event.call(Event.user_message(NONSTOP_NUDGE))
+                next
+              end
+
+              # A local compaction restarted the conversation over a dump
+              # mid-turn; the first text-only reply to the dump's "Please
+              # continue." would end the turn before the interrupted task
+              # actually resumes. Nudge at most once per turn (bounded by
+              # max_steps), then honor the model's next tool-less finish.
+              if @pending_compaction_nudge && !compaction_nudge_sent
+                @pending_compaction_nudge = false
+                compaction_nudge_sent = true
+                @context.add_user(POST_COMPACTION_NUDGE)
+                on_event.call(Event.user_message(POST_COMPACTION_NUDGE))
                 next
               end
 
@@ -761,6 +796,10 @@ module H2code
           on_event.call(Event.compaction_cancelled)
         in Context::CompactionStatus::Completed
           on_event.call(Event.info("STARTING NEW CHAT")) if local_compaction
+          # The fresh-chat dump ends with "Please continue." — arm the
+          # one-shot resume nudge so the turn does not end on the model's
+          # first text-only acknowledgment.
+          @pending_compaction_nudge = true if local_compaction
           on_event.call(Event.compaction_completed(result.tokens_before, result.tokens_after, result.summary))
           info = "Context compacted (#{result.messages_before} → #{result.messages_after} messages)"
           if result.dropped_count > 0
