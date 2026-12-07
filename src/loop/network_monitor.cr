@@ -61,11 +61,8 @@ require "socket"
 {% end %}
 
 {% if flag?(:windows) %}
-  # Static flag written by the NotifyIpInterfaceChange callback (foreign
-  # thread — only an InterlockedExchange, no Crystal runtime access) and
-  # test-and-cleared by the parked fiber.
-  $h2code_net_event : Int32 = 0
-
+  # (The callback flag is declared as a class variable of NetworkMonitor —
+  # Crystal has no `$`-global variables.)
   @[Link("iphlpapi")]
   private lib LibIpHelperApi
     # DWORD NotifyIpInterfaceChange(ADDRESS_FAMILY, PIPINTERFACE_CHANGE_CALLBACK,
@@ -91,6 +88,15 @@ module H2code
     end
 
     class NetworkMonitor
+      {% if flag?(:windows) %}
+        # Static flag written by the NotifyIpInterfaceChange callback (foreign
+        # thread — only an InterlockedExchange, no Crystal runtime access) and
+        # test-and-cleared by the parked fiber. A class variable because
+        # Crystal has no `$`-global variables; the callback only touches its
+        # storage through the pointer.
+        @@h2code_net_event : Int32 = 0
+      {% end %}
+
       # 2.5s poll tick while parked: bounds the latency of Esc / editor
       # cancel and of the Windows event flag. The wakeup itself is still
       # event-driven on unix.
@@ -290,7 +296,7 @@ module H2code
         private def start_windows : Bool
           callback = ->(_interface_index : UInt32, _row : Void*, _context : Void*) do
             # Foreign thread: InterlockedExchange only, no Crystal runtime.
-            LibKernelApi.InterlockedExchange(pointerof($h2code_net_event), 1)
+            LibKernelApi.InterlockedExchange(pointerof(@@h2code_net_event), 1)
             nil
           end
           # 0 = AF_UNSPEC (all address families); NO_ERROR == 0.
@@ -298,7 +304,7 @@ module H2code
         end
 
         private def consume_flag_event? : Bool
-          LibKernelApi.InterlockedExchange(pointerof($h2code_net_event), 0) != 0
+          LibKernelApi.InterlockedExchange(pointerof(@@h2code_net_event), 0) != 0
         end
       {% else %}
         private def consume_flag_event? : Bool
