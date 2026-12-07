@@ -152,7 +152,10 @@ module H2code
           host = uri.host
           return false if host.nil? || host.empty?
           port = uri.port || (uri.scheme == "http" ? 80 : 443)
-          sock = TCPSocket.new(host, port, dns_timeout: 2, connect_timeout: 3)
+          # Explicit Time::Span values: numeric seconds break the Windows
+          # build (the IOCP overlapped-wait infers `Int32` and the stdlib
+          # expects Time::Span — "expected argument #1 to 'timeout'").
+          sock = TCPSocket.new(host, port, dns_timeout: 2.seconds, connect_timeout: 3.seconds)
           sock.close
           true
         rescue
