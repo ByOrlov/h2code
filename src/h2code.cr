@@ -1507,9 +1507,21 @@ module H2code
       end
       app.on_compact = -> : Nil do
         spawn do
-          agent.trigger_compaction_tui(system_prompt) do |event|
+          new_chat = agent.trigger_compaction_tui(system_prompt) do |event|
             app.on_event(event)
           end
+          # The compacted chat itself is the single message replayed into
+          # the new chat: take the dump out of the context — the replayed
+          # turn adds it back as its prompt, so the model actually answers
+          # it — then rebuild the transcript around the replayed turn.
+          replay = nil
+          if new_chat
+            replay = agent.context.history.first?.try(&.message.text)
+            agent.context.clear
+          end
+          app.load_transcript_from(agent.context)
+          app.resume_after_compaction(replay)
+          app.on_event(H2code::Loop::Event.info("STARTING NEW CHAT")) if new_chat
         end
       end
       # Surface automatic wire recovery in the transcript so the user knows

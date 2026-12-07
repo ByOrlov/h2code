@@ -328,6 +328,27 @@ describe H2code::Loop::Agent do
     provider.captured_system_prompts.first.not_nil!.should start_with("system prompt")
   end
 
+  it "trigger_compaction_tui reports the local new-chat restart" do
+    provider = H2code::LLM::MockProvider.new
+    memory = H2code::Context::Memory.new
+    memory.add_user("Привет")
+    memory.add_assistant("Привет! Чем могу помочь?")
+
+    tools = H2code::Tools::Registry.new
+    permission = H2code::Permission::Manager.new(H2code::Permission::Mode::Yolo)
+    agent = H2code::Loop::Agent.new(provider, memory, tools, permission)
+
+    events = [] of H2code::Loop::Event
+    new_chat = agent.trigger_compaction_tui("system prompt") { |e| events << e }
+
+    # Non-Moonshot provider → local compaction: fresh chat over the dump.
+    new_chat.should be_true
+    events.any? { |e| e.type.info? && e.text == "STARTING NEW CHAT" }.should be_true
+    memory.history.size.should eq(1)
+    memory.history.first.message.role.should eq("user")
+    memory.history.first.message.text.should contain("user: Привет")
+  end
+
   it "hot-swaps the provider at runtime via swap_provider!" do
     first = H2code::LLM::MockProvider.new([
       H2code::LLM::MockStep.new(

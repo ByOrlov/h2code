@@ -184,16 +184,24 @@ module H2code
           # after the snapshot, so subsequent tool results see an empty list.
           snapshot_todo_if_complete!
         when .info?
-          @agent_status = AgentStatus::Busy
           @status = event.text
-          # Compaction start message ("Context near limit, triggering compaction...")
-          # sets the compacting flag; the completion message
-          # ("Context compacted (N → M messages)") clears it.
-          if event.text.includes?("compacting") || event.text.includes?("compaction")
+          # Info events normally only update the transient status line. The
+          # local-compaction marker is different: it announces the fresh
+          # chat over the compacted dump and must land in the transcript.
+          if event.text == "STARTING NEW CHAT"
+            emit_to_log(Message.new("ci_success", event.text))
+          elsif event.text.includes?("compacting") || event.text.includes?("compaction")
             @is_compacting = true
-          elsif event.text.includes?("compacted")
+            @agent_status = AgentStatus::Busy
+          elsif event.text.includes?("compacted") || event.text.includes?("Compaction failed")
             @is_compacting = false
             stop_spinner
+            # Mid-turn auto-compaction keeps the turn's Busy (TurnEnd resets
+            # it). A manual /compact has no turn to end: leaving Busy here
+            # freezes the UI on a "Busy:" line forever.
+            @agent_status = AgentStatus::Done unless @agent_busy
+          else
+            @agent_status = AgentStatus::Busy
           end
         when .compaction_started?
           @is_compacting = true
@@ -209,50 +217,50 @@ module H2code
         when .compaction_completed?
           @is_compacting = false
           @defer_user_messages = false
-          @agent_status = AgentStatus::Busy if @agent_busy
           stop_spinner
-          @status = thinking_status
-          # Update the most recent running compaction block in place.
-          if cmsg = @compaction_msg
-            cmsg.compaction_state = "done"
-            cmsg.tokens_before = event.tokens_before
-            cmsg.tokens_after = event.tokens_after
-            cmsg.summary = event.summary || ""
+          # Mid-turn auto-compaction keeps the turn's Busy (TurnEnd resets
+          # it). A manual /compact has no turn to end — go idle now, or the
+          # status line stays "Busy:" forever with nothing to clear it.
+          if @agent_busy
+            @agent_status = AgentStatus::Busy
+            @status = thinking_status
           else
-            i = @messages.size - 1
-            while i >= 0
-              m = @messages[i]
-              if m.role == "compaction" && m.compaction_state == "running"
-                m.compaction_state = "done"
-                m.tokens_before = event.tokens_before
-                m.tokens_after = event.tokens_after
-                m.summary = event.summary || ""
-                @messages[i] = m
-                break
-              end
-              i -= 1
-            end
+            @agent_status = AgentStatus::Done
+          end
+          # Update the most recent running compaction block in place. Message
+          # is a struct: the mutated copy must be written back into
+          # @messages, or the transcript entry stays "running" forever.
+          m = @compaction_msg
+          if m.nil?
+            m = find_running_compaction_msg
+          end
+          if m
+            m.compaction_state = "done"
+            m.tokens_before = event.tokens_before
+            m.tokens_after = event.tokens_after
+            m.summary = event.summary || ""
+            write_back_compaction_msg(m)
           end
           @compaction_msg = nil
         when .compaction_cancelled?
           @is_compacting = false
           @defer_user_messages = false
-          @agent_status = AgentStatus::Busy if @agent_busy
           stop_spinner
-          @status = thinking_status
-          if cmsg = @compaction_msg
-            cmsg.compaction_state = "cancelled"
+          # Same reasoning as compaction_completed: a manual /compact that
+          # was cancelled must drop back to idle — no TurnEnd will follow.
+          if @agent_busy
+            @agent_status = AgentStatus::Busy
+            @status = thinking_status
           else
-            i = @messages.size - 1
-            while i >= 0
-              m = @messages[i]
-              if m.role == "compaction" && m.compaction_state == "running"
-                m.compaction_state = "cancelled"
-                @messages[i] = m
-                break
-              end
-              i -= 1
-            end
+            @agent_status = AgentStatus::Done
+          end
+          m = @compaction_msg
+          if m.nil?
+            m = find_running_compaction_msg
+          end
+          if m
+            m.compaction_state = "cancelled"
+            write_back_compaction_msg(m)
           end
           @compaction_msg = nil
         when .subagent_started?
@@ -671,6 +679,30 @@ module H2code
       # the bullet blinks (white ↔ blank); once done the bullet turns solid
       # green with "(N → M tokens)"; cancelled turns it warning-yellow. The
       # summary can be toggled with Ctrl-O via the generic `expanded` flag.
+      private def find_running_compaction_msg : Message?
+        i = @messages.size - 1
+        while i >= 0
+          m = @messages[i]
+          return m if m.role == "compaction" && m.compaction_state == "running"
+          i -= 1
+        end
+        nil
+      end
+
+      # Message is a struct: stores keep copies, so a mutated block must be
+      # written back into @messages or the transcript entry stays in its old
+      # state forever.
+      private def write_back_compaction_msg(m : Message) : Nil
+        i = @messages.size - 1
+        while i >= 0
+          if @messages[i].role == "compaction" && @messages[i].compaction_state != "done"
+            @messages[i] = m
+            return
+          end
+          i -= 1
+        end
+      end
+
       private def snapshot_todo_if_complete! : Nil
         todos = current_todos
         return if todos.nil? || todos.empty?

@@ -87,3 +87,39 @@ sequences) that after every frame asserts the visible screen matches a dumb
 unconditional recompute, including grow+shrink sequences (no blank rows
 where content should be). Plus a targeted regression test for the
 viewport grow-then-shrink pattern.
+
+## Stuck "Busy:" status after a manual /compact (2026-12-07)
+
+**Files**: `src/tui/event_controller.cr`, `src/tui/turn_controller.cr`,
+`src/loop/agent.cr`, `src/h2code.cr`
+**Tests**: `spec/tui/manual_compact_spec.cr`, `spec/loop/agent_spec.cr`
+
+### Scenario
+
+The user runs `/compact` while no turn is running. The compaction completes
+(`compaction_completed` + `Context compacted (…)` info events), but no
+`turn_end` ever follows — there is no turn. Two consequences:
+
+1. `@agent_status` was left on `Busy` forever (it is only reset to idle by
+   `turn_end`, or by the completion handlers `if @agent_busy`), so the
+   status line froze on "⠴ Busy: Context compacted (…)" — the app looked
+   hung.
+2. Messages typed while compaction was in flight were queued ("will send
+   after compaction") and never drained: the queue drains only in the
+   `turn_end` handler.
+
+### Fix
+
+- The compaction completion/cancellation handlers and the compaction
+  info texts now drop the UI back to `Done` when no turn is running
+  (`@agent_busy` false); a mid-turn auto-compaction keeps the turn's Busy
+  exactly as before.
+- `Agent#trigger_compaction_tui` now returns whether the compaction
+  completed as a local new-chat restart. The `/compact` wiring in
+  `h2code.cr` uses it to call the new `App#resume_after_compaction` after
+  the transcript rebuild: the compacted chat dump itself is lifted out of
+  the context and replayed as the single first turn of the new chat (the
+  turn adds it back as its prompt, so the model answers the compaction and
+  continues the dialogue). Messages queued while compaction was in flight
+  drain at that turn's end; with no replay (failed compaction / summarizer
+  path) the queue drains right away.

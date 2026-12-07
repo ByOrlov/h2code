@@ -363,8 +363,17 @@ module H2code
         end
       end
 
-      def trigger_compaction_tui(system_prompt : String?, &on_event : Event ->) : Nil
+      # Whether the most recent `trigger_compaction` completed as a local
+      # new-chat restart (true) — read by the manual `/compact` path so the
+      # host knows to rebuild the transcript and replay the last user
+      # request into the fresh chat.
+      @last_compaction_new_chat : Bool = false
+
+      # Runs a compaction outside a regular turn (manual `/compact`). Returns
+      # true when the compaction completed as a local new-chat restart.
+      def trigger_compaction_tui(system_prompt : String?, &on_event : Event ->) : Bool
         trigger_compaction(system_prompt || "", on_event)
+        @last_compaction_new_chat
       end
 
       private def execute_step(system_prompt : String?, on_event : Event ->) : StepResult
@@ -735,6 +744,7 @@ module H2code
       end
 
       private def trigger_compaction(system_prompt : String, on_event : Event ->) : String
+        @last_compaction_new_chat = false
         on_event.call(Event.compaction_started)
 
         # Summarizer compaction is reserved for the original Kimi/Moonshot
@@ -760,6 +770,7 @@ module H2code
         in Context::CompactionStatus::Cancelled
           on_event.call(Event.compaction_cancelled)
         in Context::CompactionStatus::Completed
+          @last_compaction_new_chat = local_compaction
           on_event.call(Event.info("STARTING NEW CHAT")) if local_compaction
           on_event.call(Event.compaction_completed(result.tokens_before, result.tokens_after, result.summary))
           info = "Context compacted (#{result.messages_before} → #{result.messages_after} messages)"

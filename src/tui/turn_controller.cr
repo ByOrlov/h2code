@@ -111,6 +111,22 @@ module H2code
         end
       end
 
+      # Called by the host after a manual `/compact` finished and the
+      # transcript was rebuilt. When the compaction started a fresh chat
+      # (`replay_text` — the compacted-chat dump), the dump itself becomes
+      # the first turn of the new chat: the model answers it, continuing
+      # the dialogue over the compacted history. Messages queued while
+      # compaction was in flight drain at that turn's end; with no replay
+      # (failed compaction / summarizer path) the queue drains right away.
+      def resume_after_compaction(replay_text : String?) : Nil
+        return if @agent_busy || @is_compacting || @defer_user_messages
+        if replay_text && !replay_text.strip.empty?
+          start_turn(replay_text)
+        elsif !@queue.empty?
+          drain_next_queued
+        end
+      end
+
       private def truncate_preview(text : String) : String
         # Collapse newlines/tabs so the preview stays on a single line in the
         # queue pane (pasted text may contain embedded line breaks).
