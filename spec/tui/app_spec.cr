@@ -629,6 +629,31 @@ describe H2code::TUI::App do
     sys_msg.should_not be_nil
     (sys_msg || raise "sys_msg should not be nil").content.should contain("[compacted]")
   end
+
+  it "marks the running compaction block done when the completion event arrives" do
+    # Regression: Message is a struct — mutating the copy held in
+    # @compaction_msg used to be lost, so the transcript entry stayed
+    # "running" forever and never showed the completion.
+    app = H2code::TUI::App.new
+    app.on_event(H2code::Loop::Event.compaction_started)
+    app.on_event(H2code::Loop::Event.compaction_completed(10_000, 1_000, "handoff note"))
+
+    block = app.@messages.find { |m| m.role == "compaction" }
+    block.should_not be_nil
+    block = block || raise "block not found"
+    block.compaction_state.should eq("done")
+    block.tokens_before.should eq(10_000)
+    block.tokens_after.should eq(1_000)
+    block.summary.should eq("handoff note")
+  end
+
+  it "lands the STARTING NEW CHAT info marker in the transcript" do
+    app = H2code::TUI::App.new
+    app.on_event(H2code::Loop::Event.info("STARTING NEW CHAT"))
+
+    marker = app.@messages.find { |m| m.content == "STARTING NEW CHAT" }
+    marker.should_not be_nil
+  end
 end
 
 describe H2code::TUI::App do

@@ -4,17 +4,10 @@ require "../../src/llm/moonshot_provider"
 
 describe H2code::LLM::ZaiProvider do
   describe "#default_context_tokens" do
-    it "gives GLM-5.2 and newer the 1M window" do
-      {"glm-5.2", "GLM-5.3", "glm-6"}.each do |model|
+    it "gives every GLM model the 1M window" do
+      {"glm-4.6", "glm-4.7", "glm-5", "glm-5.1", "glm-5.2", "GLM-5.3", "glm-6"}.each do |model|
         provider = H2code::LLM::ZaiProvider.new(model: model, api_key: "k")
         provider.default_context_tokens.should eq(H2code::LLM::ZaiProvider::CONTEXT_TOKENS_1M)
-      end
-    end
-
-    it "gives the 4.x/5.0/5.1 generation the 200K window" do
-      {"glm-4.6", "glm-4.7", "glm-5", "glm-5.1"}.each do |model|
-        provider = H2code::LLM::ZaiProvider.new(model: model, api_key: "k")
-        provider.default_context_tokens.should eq(H2code::LLM::ZaiProvider::CONTEXT_TOKENS_200K)
       end
     end
 
