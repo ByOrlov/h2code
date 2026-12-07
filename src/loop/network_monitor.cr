@@ -16,7 +16,7 @@
 #             on every interface state change.
 #   Windows   NotifyIpInterfaceChange (iphlpapi): the callback fires on
 #             an OS thread, so it may not touch the Crystal runtime —
-#             it only performs an InterlockedExchange on a static flag
+#             it only performs an atomic swap on a static flag
 #             that the parked fiber samples inside its abort-poll tick.
 #
 # No polling of the network, no extra request retries: the probe below
@@ -73,11 +73,6 @@ require "socket"
                                 initial_notification : Bool,
                                 notification_handle : Void**) : UInt32
   end
-
-  @[Link("kernel32")]
-  private lib LibKernelApi
-    fun InterlockedExchange(target : Int32*, value : Int32) : Int32
-  end
 {% end %}
 
 module H2code
@@ -89,12 +84,12 @@ module H2code
 
     class NetworkMonitor
       {% if flag?(:windows) %}
-        # Static flag written by the NotifyIpInterfaceChange callback (foreign
-        # thread — only an InterlockedExchange, no Crystal runtime access) and
-        # test-and-cleared by the parked fiber. A class variable because
-        # Crystal has no `$`-global variables; the callback only touches its
-        # storage through the pointer.
-        @@h2code_net_event : Int32 = 0
+        # Flag written by the NotifyIpInterfaceChange callback (foreign
+        # thread) and test-and-cleared by the parked fiber. `Atomic#swap`
+        # lowers to a `lock xchg` LLVM intrinsic — no Crystal runtime
+        # access, and unlike kernel32's `InterlockedExchange` (an MSVC
+        # intrinsic with no import-lib symbol) nothing extra to link.
+        @@h2code_net_event = Atomic(Int32).new(0)
       {% end %}
 
       # 2.5s poll tick while parked: bounds the latency of Esc / editor
@@ -298,8 +293,8 @@ module H2code
       {% if flag?(:windows) %}
         private def start_windows : Bool
           callback = ->(_interface_index : UInt32, _row : Void*, _context : Void*) do
-            # Foreign thread: InterlockedExchange only, no Crystal runtime.
-            LibKernelApi.InterlockedExchange(pointerof(@@h2code_net_event), 1)
+            # Foreign thread: one atomic swap, no Crystal runtime access.
+            @@h2code_net_event.swap(1)
             nil
           end
           # 0 = AF_UNSPEC (all address families); NO_ERROR == 0.
@@ -307,7 +302,7 @@ module H2code
         end
 
         private def consume_flag_event? : Bool
-          LibKernelApi.InterlockedExchange(pointerof(@@h2code_net_event), 0) != 0
+          @@h2code_net_event.swap(0) != 0
         end
       {% else %}
         private def consume_flag_event? : Bool
