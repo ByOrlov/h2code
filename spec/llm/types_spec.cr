@@ -622,8 +622,9 @@ describe "OpenAIChatProvider request shaping" do
 
     # prompt_cache_key is harmless for OpenAI-compatible endpoints and is sent.
     json["prompt_cache_key"].should eq("sess-xyz")
-    # GLM speaks top-level reasoning_effort, not the Moonshot thinking object.
-    json["reasoning_effort"].should eq("medium")
+    # GLM speaks top-level reasoning_effort, not the Moonshot thinking object;
+    # the config-default "medium" is clamped to "high" (see ZaiProvider#clamp_effort).
+    json["reasoning_effort"].should eq("high")
     json.as_h.has_key?("thinking").should be_false
     # Plain OpenAI-compatible backend → legacy max_tokens, not max_completion_tokens.
     json.as_h.has_key?("max_tokens").should be_true
