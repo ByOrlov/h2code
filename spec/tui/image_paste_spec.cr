@@ -32,6 +32,11 @@ def make_png_bytes : Bytes
 end
 
 describe H2code::TUI::ImagePastePort do
+  # The xclip code paths exist only in the Linux branch of
+  # `read_clipboard_media` (macOS reads file URLs via osascript, Windows via
+  # PowerShell), so injecting an xclip runner on those platforms reaches no
+  # xclip call and the tests can only pass on Linux.
+  {% if flag?(:linux) %}
   it "reads an image via xclip TARGETS + image/png" do
     png = make_png_bytes
     responses = {
@@ -86,6 +91,7 @@ describe H2code::TUI::ImagePastePort do
     ENV["WAYLAND_DISPLAY"] = old_wayland if old_wayland
     ENV["XDG_SESSION_TYPE"] = old_session if old_session
   end
+  {% end %}
 
   it "reads an image file via H2CODE_CLIPBOARD_FILE override" do
     png = make_png_bytes

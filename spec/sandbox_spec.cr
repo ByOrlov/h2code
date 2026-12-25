@@ -194,7 +194,9 @@ module H2code
             bash = Tools::Bash.new(sandbox)
             result = bash.execute(JSON.parse(%({"command": "pwd", "cwd": #{repo.inspect}})))
             result.is_error?.should be_false
-            File.expand_path(result.content.strip).should eq(File.expand_path(repo))
+            # Compare real paths: on macOS TMPDIR lives under the /var →
+            # /private/var symlink and `pwd` prints the resolved path.
+            File.real_path(result.content.strip).should eq(File.real_path(repo))
           ensure
             Sandbox.merge_active = false
           end
