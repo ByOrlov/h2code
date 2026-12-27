@@ -27,6 +27,34 @@ module H2code
       program
     end
 
+    # Standard tool directories a minimal parent environment (macOS
+    # GUI/launchd ships only /usr/bin:/bin:/usr/sbin:/sbin) misses: Homebrew
+    # on both layouts, cargo and ~/.local/bin user installs. A non-interactive
+    # `bash -c` never sources the user's rc files to recover them, so
+    # `crystal`, `gh` & co. would be invisible — same rationale as
+    # `RunRg::FALLBACK_RG_PATHS`.
+    EXTRA_PATH_DIRS = [
+      "/opt/homebrew/bin", # Homebrew, Apple Silicon
+      "/opt/homebrew/sbin",
+      "/usr/local/bin", # Homebrew, Intel; traditional local installs
+      "/usr/local/sbin",
+      "~/.cargo/bin", # rustup
+      "~/.local/bin", # pipx/uv/npm-style user installs
+    ]
+
+    # The ambient PATH with every `EXTRA_PATH_DIRS` entry that is not already
+    # present *appended* (never prepended, so system binaries are not
+    # shadowed) and only when the directory actually exists. A complete
+    # parent PATH comes back unchanged apart from trailing additions.
+    def env_path : String
+      dirs = (ENV["PATH"]? || "").split(':').reject(&.empty?)
+      EXTRA_PATH_DIRS.each do |dir|
+        expanded = dir.starts_with?('~') ? File.expand_path(dir, home: HomePort.home) : dir
+        dirs << expanded unless dirs.includes?(expanded) || !File.directory?(expanded)
+      end
+      dirs.join(':')
+    end
+
     def name : String
       @bash ? "bash" : "sh"
     end

@@ -39,6 +39,11 @@ module H2code
     # (used unless the user configured an explicit one).
     abstract def env_shell : String
 
+    # PATH value for spawned children. The ambient process PATH is kept, but
+    # adapters may append the standard tool directories a minimal parent
+    # environment misses — see `UnixShellPort#env_path`.
+    abstract def env_path : String
+
     # Short lowercase name of the resolved interpreter ("bash", "sh",
     # "powershell") for tool descriptions and diagnostics. Must be honest:
     # the model decides which syntax is safe based on it.
