@@ -936,7 +936,12 @@ module H2code
                 json.field("max_steps", @max_steps)
                 json.field("max_retries", @max_retries)
                 json.field("nonstop", @nonstop)
-                json.field("max_context_tokens", @max_context_tokens)
+                # Written only when explicitly set: baking the default into the
+                # file makes the loader's key-presence check flag it as
+                # user-set, which would shadow provider defaults (e.g. the GLM
+                # 1M window) on every later start — see
+                # max_context_tokens_explicit.
+                json.field("max_context_tokens", @max_context_tokens) if @max_context_tokens_explicit
                 if temp = @temperature
                   json.field("temperature", temp)
                 end

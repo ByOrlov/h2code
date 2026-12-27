@@ -589,6 +589,27 @@ describe H2code::Config::Config do
         implicit.max_context_tokens_explicit?.should be_true
       end
     end
+
+    it "save does not bake the default window into the file" do
+      with_tmpdir do |dir|
+        path = File.join(dir, "config.json")
+
+        implicit = H2code::Config::Config.new
+        implicit.save(path)
+        content = File.read(path)
+        content.should_not contain("max_context_tokens")
+        reloaded = H2code::Config::Config.load(path)
+        reloaded.max_context_tokens.should eq(262_144)
+        reloaded.max_context_tokens_explicit?.should be_false
+
+        # An explicitly set window still round-trips through save.
+        reloaded.apply_setting("agent.max_context_tokens", "400000")
+        reloaded.save(path)
+        explicit = H2code::Config::Config.load(path)
+        explicit.max_context_tokens.should eq(400_000)
+        explicit.max_context_tokens_explicit?.should be_true
+      end
+    end
   end
 end
 
