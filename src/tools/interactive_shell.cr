@@ -38,6 +38,9 @@ module H2code
         env["NO_COLOR"] = "1"
         env["TERM"] = "dumb"
         env["SHELL"] = Bash.shell || Tool::SHELL_PORT.env_shell
+        # Same PATH augmentation as the Bash tool (see Bash#build_env): a
+        # minimal parent PATH must not hide Homebrew/cargo-installed CLIs.
+        env["PATH"] = Tool::SHELL_PORT.env_path
         @process = Process.new(
           Tool::SHELL_PORT.program,
           Tool::SHELL_PORT.shell_args(@command),

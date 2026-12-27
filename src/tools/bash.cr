@@ -856,6 +856,9 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
         # to be inherited; honour an explicit ambient value when set.
         env["GIT_TERMINAL_PROMPT"] = Bash.git_terminal_prompt || "0"
         env["SHELL"] = Bash.shell || SHELL_PORT.env_shell
+        # The port appends the standard tool dirs (Homebrew/cargo/… on macOS)
+        # a minimal launchd/GUI parent PATH misses; a full PATH is untouched.
+        env["PATH"] = SHELL_PORT.env_path
         env
       end
 

@@ -58,6 +58,13 @@ module H2code
       "cmd.exe"
     end
 
+    # Windows keeps the ambient PATH: the system composes it from registry
+    # Machine/User paths and covers installed CLIs, so no augmentation is
+    # needed (Unix-only minimal-launchd-PATH problem).
+    def env_path : String
+      ENV["PATH"]? || ""
+    end
+
     def name : String
       "cmd"
     end

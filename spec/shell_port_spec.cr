@@ -27,6 +27,33 @@ describe H2code::ShellPort do
     it "defaults the SHELL env var to the resolved program" do
       port.env_shell.should eq(port.program)
     end
+
+    it "env_path keeps ambient entries first and appends only real dirs" do
+      original = ENV["PATH"]?
+      begin
+        ENV["PATH"] = "/usr/bin:/bin"
+        dirs = port.env_path.split(':')
+        dirs.first(2).should eq(["/usr/bin", "/bin"])
+        appended = dirs[2..]
+        appended.each do |d|
+          File.directory?(d).should be_true
+          appended.count(d).should eq(1)
+        end
+      ensure
+        original ? (ENV["PATH"] = original) : ENV.delete("PATH")
+      end
+    end
+
+    it "env_path does not duplicate entries already on PATH" do
+      original = ENV["PATH"]?
+      begin
+        ENV["PATH"] = "/usr/bin:/bin:/usr/local/bin"
+        dirs = port.env_path.split(':')
+        dirs.uniq.size.should eq(dirs.size)
+      ensure
+        original ? (ENV["PATH"] = original) : ENV.delete("PATH")
+      end
+    end
   {% end %}
 
   it "exposes model-facing guidance naming the interpreter" do
