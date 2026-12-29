@@ -3,7 +3,7 @@ require "file_utils"
 require "../../src/tui/terminal"
 require "../../src/tui/terminal_mock"
 require "../../src/tui/app"
-require "../../src/worktree"
+require "genagent/worktree"
 
 # Spec-only wrapper exposing the private clone-dir notice renderer.
 class CloneDirApp < H2code::TUI::App

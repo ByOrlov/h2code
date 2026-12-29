@@ -78,18 +78,21 @@ For local models, point `MOONSHOT_ENDPOINT` at your llama.cpp / Ollama / vLLM se
 
 ### Project layout
 
+The agent core (loop, LLM providers, tools, session store, context,
+permissions, config, MCP, hooks, sandbox, shell/process ports, i18n) lives
+in the shared **genagent** shard (`lib/genagent/`, repo `genagent`) — new
+core capabilities land there, not in `src/`. H2Code is the host: it renders
+core events and owns everything UI- or product-specific.
+
 | Path | Purpose |
 | --- | --- |
-| `src/llm/` | Provider abstraction, OpenAI-compatible HTTP client, mock provider, streaming. |
-| `src/tools/` | Agent tools (bash, read, write, edit, glob, grep, todo, agent_swarm). |
+| `lib/genagent/` | Shared agent core (genagent shard): loop, providers, tools, session, context, permission, config, MCP, hooks, sandbox, ports, i18n. |
 | `src/tui/` | Terminal UI: rendering, themes, dialogs, streaming. |
-| `src/context/` | Context window construction and token budgeting. |
-| `src/loop/` | The agent loop: prompt → model → tool calls → repeat. |
-| `src/permission/` | Permission policy and prompt layer. |
-| `src/session/` | Session persistence and resume. |
+| `src/acp/`, `src/remote/`, `src/tg_bot/` | Alternative frontends (ACP agent, cloud-sync daemon, Telegram bot). |
 | `src/auth/` | API-key and credential handling. |
-| `src/config/` | Configuration loading (TOML + env). |
-| `spec/` | Test suite. |
+| `src/h2code_core.cr` | Namespace bridge: `H2code::X` aliases to `GenAgent::X` for host code. |
+| `src/h2code_home.cr`, `src/i18n/i18n.cr` | Thin host shims over the shard's `Home` / `I18n`. |
+| `spec/` | Test suite (host specs; core specs live in the genagent repo). |
 
 ## 3. Pull request checklist
 

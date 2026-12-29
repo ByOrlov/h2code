@@ -1,6 +1,6 @@
 require "../spec_helper"
 require "../../src/setup/wizard"
-require "../../src/config/config"
+require "genagent/config/config"
 
 def choice_for(name : String) : H2code::Setup::ProviderChoice
   H2code::Setup.choices.find! { |c| c.name == name }

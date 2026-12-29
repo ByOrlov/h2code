@@ -1,3 +1,13 @@
+require "../tips/tips"
+require "genagent/config/config"
+require "genagent/permission/manager"
+require "genagent/session/cleanup"
+require "genagent/session/index"
+require "genagent/session/lifecycle"
+require "genagent/tools/bash"
+require "genagent/tools/ci"
+require "genagent/tools/zai_vision"
+require "genagent/worktree"
 # Slash-command handlers, mixed into `TUI::App`. Owns the per-command logic
 # that was previously a single ~400-line `case` inside `handle_slash_command`.
 # The dispatcher stays in `App#handle_slash_command`; each branch delegates

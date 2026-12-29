@@ -1,6 +1,6 @@
 require "json"
-require "../mcp/config"
-require "../hooks/engine"
+require "genagent/mcp/config"
+require "genagent/hooks/engine"
 
 module H2code
   module Plugin

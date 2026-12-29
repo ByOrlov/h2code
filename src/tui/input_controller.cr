@@ -1,3 +1,16 @@
+require "genagent/llm/provider"
+require "genagent/loop/agent"
+require "genagent/permission/manager"
+require "genagent/session/cleanup"
+require "genagent/session/index"
+require "genagent/session/lifecycle"
+require "genagent/session/lock"
+require "genagent/session/store"
+require "genagent/session/write_queue"
+require "genagent/tools/bash"
+require "genagent/tools/goal"
+require "genagent/tools/read_media"
+require "genagent/tools/swarm_mode"
 module H2code
   module TUI
     module InputController

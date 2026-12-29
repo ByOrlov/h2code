@@ -390,7 +390,7 @@ namespace :mock do
   desc "Run TUI with mock provider — long-plan review (EnterPlanMode → Write → ExitPlanMode)"
   task :plan => :build do
     # NO_SANDBOX=1 disables the tool write confinement for mock demos.
-    # The own-session carve-out (src/sandbox.cr) already allows plan files
+    # The own-session carve-out (genagent:sandbox) already allows plan files
     # inside the session store, but the mock also scribbles other paths,
     # so keep the whole guard off here as before.
     run_h2code({"H2CODE_PROVIDER" => "mock", "NO_SANDBOX" => "1", "H2CODE_MOCK_SCRIPT" => "plan"},
@@ -475,15 +475,16 @@ namespace :mock do
 end
 
 # ---------------------------------------------------------------------------
-# i18n locale integrity check (delegates to scripts/i18n_check.cr — the same
-# check that runs at compile time via the macro guard in src/i18n/i18n.cr)
+# i18n locale integrity check (delegates to the genagent shard's
+# scripts/i18n_check.cr — locales live with the shared i18n module now; the
+# same check runs at compile time via the macro guard in the shard)
 # ---------------------------------------------------------------------------
 
 namespace :i18n do
   desc "Check locale integrity: valid YAML, key parity with en.yml, duplicate keys, %{placeholder} parity"
   task :check do
     puts "▶ Checking i18n locale integrity".colorize(:blue)
-    sh "crystal run scripts/i18n_check.cr --warnings none --no-color" do |ok, _res|
+    sh "crystal run lib/genagent/scripts/i18n_check.cr --warnings none --no-color" do |ok, _res|
       abort "i18n check failed" unless ok
     end
   end
@@ -494,7 +495,7 @@ task :i18n_check => "i18n:check"
 
 # ---------------------------------------------------------------------------
 # Unbuffered-channel audit (delegates to scripts/channel_check.cr) — the
-# static half of the Sync channel discipline (src/sync.cr): every raw
+# static half of the Sync channel discipline (genagent:sync): every raw
 # Channel(X).new must state a buffer size or carry an explicit '# sync:'
 # marker, the contract established by the 0f9bcd1 race fix.
 # ---------------------------------------------------------------------------

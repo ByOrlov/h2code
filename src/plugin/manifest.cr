@@ -1,6 +1,6 @@
 require "json"
 require "file"
-require "../mcp/config"
+require "genagent/mcp/config"
 require "./types"
 
 module H2code

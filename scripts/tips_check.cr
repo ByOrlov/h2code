@@ -9,7 +9,7 @@
 #
 # Checks:
 #   1. Locale inventory: one <locale>.json per SUPPORTED_LOCALES locale from
-#      src/i18n/i18n.cr — no missing, no extra files.
+#      the genagent shard's i18n module — no missing, no extra files.
 #   2. Every file parses as a JSON array of objects, each with non-empty
 #      string "code" and "text", and no duplicate codes within a file.
 #   3. Tip-code parity with en.json across locales (a tip must exist in
@@ -18,7 +18,8 @@
 require "json"
 
 tips_dir = File.expand_path("../tips", __DIR__)
-i18n_cr_path = File.expand_path("../src/i18n/i18n.cr", __DIR__)
+# SUPPORTED_LOCALES lives with the shared i18n module (genagent shard).
+i18n_cr_path = File.expand_path("../lib/genagent/src/i18n/i18n.cr", __DIR__)
 reference = "en"
 
 problems = [] of String
@@ -28,7 +29,7 @@ src = File.read(i18n_cr_path)
 supported = if m = src.match(/SUPPORTED_LOCALES\s*=\s*\{([^}]*)\}/)
               m[1].scan(/"([a-z]{2})"/).map { |sm| sm[1] }.uniq!.sort!
             else
-              problems << "cannot parse SUPPORTED_LOCALES from src/i18n/i18n.cr"
+              problems << "cannot parse SUPPORTED_LOCALES from #{i18n_cr_path}"
               [] of String
             end
 on_disk = Dir.glob("#{tips_dir.gsub('\\', '/')}/*.json").map { |p| File.basename(p, ".json") }.sort!

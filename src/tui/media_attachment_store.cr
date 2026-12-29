@@ -1,4 +1,4 @@
-require "../llm/types"
+require "genagent/llm/types"
 
 module H2code
   module TUI

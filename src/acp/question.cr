@@ -1,5 +1,5 @@
 require "json"
-require "../tools/ask_user_question"
+require "genagent/tools/ask_user_question"
 require "./json_rpc"
 
 module H2code

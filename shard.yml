@@ -44,6 +44,8 @@ binaries:
     main: src/tg_bot/main.cr
 
 dependencies:
+  genagent:
+    github: OrelSokolov/genagent.cr
   goban:
     github: soya-daizu/goban
   i18n:

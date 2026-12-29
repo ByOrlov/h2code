@@ -1,8 +1,8 @@
 require "json"
-require "../src/llm/types"
-require "../src/llm/token_counter"
-require "../src/context/undo"
-require "../src/context/memory"
+require "genagent/llm/types"
+require "genagent/llm/token_counter"
+require "genagent/context/undo"
+require "genagent/context/memory"
 
 # TUI render stack
 require "../src/tui/terminal"

@@ -1,3 +1,6 @@
+require "genagent/permission/danger"
+require "genagent/tools/names"
+require "genagent/tools/tool"
 module H2code
   module TUI
     module MessageRenderer

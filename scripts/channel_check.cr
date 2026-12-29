@@ -8,7 +8,7 @@
 # must either state a size or carry an explicit `# sync:` marker on the same
 # line (audited rendezvous where blocking is the documented contract).
 #
-# The compile-time half of the discipline lives in src/sync.cr (Sync.channel
+# The compile-time half of the discipline lives in genagent:sync (Sync.channel
 # with a mandatory size, Sync::Slot, Sync.spawn_monitor); this script is the
 # net that keeps raw Channel sites from creeping back in.
 #

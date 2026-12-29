@@ -1,3 +1,6 @@
+require "genagent/llm/types"
+require "genagent/loop/events"
+require "genagent/tools/names"
 module H2code
   module TUI
     module TurnController

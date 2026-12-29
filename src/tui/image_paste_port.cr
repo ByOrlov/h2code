@@ -1,6 +1,6 @@
 require "uri"
-require "../sync"
-require "../tools/read_media"
+require "genagent/sync"
+require "genagent/tools/read_media"
 
 module H2code
   module TUI

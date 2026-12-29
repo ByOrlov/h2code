@@ -1,3 +1,5 @@
+require "../transcription/client"
+require "genagent/config/config"
 module H2code
   module TUI
     # Voice-message recording driven by the local h2voice server (see

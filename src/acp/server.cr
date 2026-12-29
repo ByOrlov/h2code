@@ -1,23 +1,23 @@
 require "json"
-require "../config/config"
-require "../llm/provider"
-require "../llm/types"
-require "../context/memory"
-require "../tools/registry"
-require "../tools/names"
-require "../permission/manager"
-require "../session/store"
-require "../session/index"
-require "../session/lifecycle"
-require "../loop/agent"
-require "../loop/subagent_registry"
-require "../loop/subagent_agent_runner"
-require "../loop/subagent_swarm_runner"
-require "../tools/task"
-require "../hooks/engine"
-require "../prompt/system_prompt"
-require "../mcp/manager"
-require "../mcp/config"
+require "genagent/config/config"
+require "genagent/llm/provider"
+require "genagent/llm/types"
+require "genagent/context/memory"
+require "genagent/tools/registry"
+require "genagent/tools/names"
+require "genagent/permission/manager"
+require "genagent/session/store"
+require "genagent/session/index"
+require "genagent/session/lifecycle"
+require "genagent/loop/agent"
+require "genagent/loop/subagent_registry"
+require "genagent/loop/subagent_agent_runner"
+require "genagent/loop/subagent_swarm_runner"
+require "genagent/tools/task"
+require "genagent/hooks/engine"
+require "genagent/prompt/system_prompt"
+require "genagent/mcp/manager"
+require "genagent/mcp/config"
 require "./json_rpc"
 require "./session"
 require "./approval"
@@ -674,7 +674,7 @@ module H2code
           github_token: @config.github_token,
           gitlab_token: @config.gitlab_token,
           gitlab_endpoint: @config.gitlab_endpoint,
-          bindings: Tools::Ci::Bindings.new(File.join(Config::Config.h2code_home, "ci.json")),
+          bindings: Tools::Ci::Bindings.new(File.join(Config::Config.agent_home, "ci.json")),
         )
         tools.register(Tools::CurrentTime.new)
         tools.register(Tools::GetContextRemaining.new(memory))

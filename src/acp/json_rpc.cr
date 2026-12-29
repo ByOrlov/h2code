@@ -1,5 +1,5 @@
 require "json"
-require "../sync"
+require "genagent/sync"
 
 module H2code
   module Acp

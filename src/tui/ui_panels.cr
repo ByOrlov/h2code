@@ -1,3 +1,7 @@
+require "genagent/llm/provider"
+require "genagent/llm/token_counter"
+require "genagent/tools/bash"
+require "genagent/tools/todo_list"
 module H2code
   module TUI
     module UIPanels

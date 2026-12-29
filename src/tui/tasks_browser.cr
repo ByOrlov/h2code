@@ -1,3 +1,4 @@
+require "genagent/tools/task"
 module H2code
   module TUI
     # Full port of the TS `TasksBrowserApp`

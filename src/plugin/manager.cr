@@ -10,7 +10,7 @@ require "./manifest"
 require "./archive"
 require "./github_resolver"
 require "./commands"
-require "../tools/skill"
+require "genagent/tools/skill"
 
 module H2code
   module Plugin

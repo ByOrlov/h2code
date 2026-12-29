@@ -1,7 +1,7 @@
 require "../spec_helper"
 require "file_utils"
 require "../../src/tui/app"
-require "../../src/worktree"
+require "genagent/worktree"
 
 # Spec-only wrapper exposing the private /fork handler.
 class ForkGoApp < H2code::TUI::App

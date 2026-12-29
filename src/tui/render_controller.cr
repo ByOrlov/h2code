@@ -1,3 +1,4 @@
+require "genagent/tools/ci"
 module H2code
   module TUI
     module RenderController

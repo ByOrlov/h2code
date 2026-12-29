@@ -1,5 +1,5 @@
-require "../tools/skill"
-require "../context/memory"
+require "genagent/tools/skill"
+require "genagent/context/memory"
 require "./types"
 
 module H2code

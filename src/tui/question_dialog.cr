@@ -1,3 +1,4 @@
+require "genagent/tools/ask_user_question"
 module H2code
   module TUI
     # Full port of the TS `QuestionDialogComponent`

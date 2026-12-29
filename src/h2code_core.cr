@@ -1,0 +1,58 @@
+# Namespace bridge: the agent core now lives in the genagent shard. Host
+# code (tui, tg_bot, acp, plugin, setup, remote, …) keeps referring to core
+# modules through the historical `H2code::` names — these aliases map them
+# to the shard without touching call sites.
+#
+# Require this file from every program entry point that uses core types
+# (src/h2code.cr, src/tg_bot/main.cr, spec/spec_helper.cr, bin/mock*.cr).
+require "genagent/config/config"
+require "genagent/context/memory"
+require "genagent/duration_format" # top-level `DurationFormat` module — no alias needed
+require "genagent/exception_handler"
+require "genagent/hooks/engine"
+require "genagent/home_port"
+require "genagent/llm/http_transport"
+require "genagent/llm/provider"
+require "genagent/loop/agent"
+require "genagent/mcp/types"
+require "genagent/permission/manager"
+require "genagent/profiled_memory"
+require "genagent/process_port"
+require "genagent/prompt/system_prompt"
+require "genagent/sandbox"
+require "genagent/session/store"
+require "genagent/shell_port"
+require "genagent/sync"
+require "genagent/tools/registry"
+require "genagent/version_compare"
+require "genagent/worktree"
+
+module H2code
+  # Host configuration of the shard seams: H2Code's brand and data home
+  # (env `H2CODE_HOME`, default dir `~/.h2code`). Executed at load time —
+  # every host program requires this file before resolving any path.
+  GenAgent::Brand.product_name = "H2Code"
+  GenAgent::Home.configure(env: "H2CODE_HOME", dir: ".h2code")
+
+  alias Tools = GenAgent::Tools
+  alias LLM = GenAgent::LLM
+  alias Loop = GenAgent::Loop
+  alias Session = GenAgent::Session
+  alias Context = GenAgent::Context
+  alias Permission = GenAgent::Permission
+  alias Prompt = GenAgent::Prompt
+  alias Config = GenAgent::Config
+  alias Mcp = GenAgent::Mcp
+  alias Hooks = GenAgent::Hooks
+  alias HomePort = GenAgent::HomePort
+  alias ProcessPort = GenAgent::ProcessPort
+  alias ShellPort = GenAgent::ShellPort
+  alias Sandbox = GenAgent::Sandbox
+  alias Worktree = GenAgent::Worktree
+  alias Sync = GenAgent::Sync
+  alias ExceptionHandler = GenAgent::ExceptionHandler
+  alias HttpTransport = GenAgent::HttpTransport
+  alias VersionCompare = GenAgent::VersionCompare
+  alias ProfiledMemory = GenAgent::ProfiledMemory
+  alias RamTracer = GenAgent::RamTracer
+end

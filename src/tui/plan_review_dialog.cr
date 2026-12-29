@@ -1,3 +1,4 @@
+require "genagent/tools/plan_mode"
 module H2code
   module TUI
     # Interactive plan-review dialog surfaced by `ExitPlanMode` in manual / yolo

@@ -1,5 +1,5 @@
 require "json"
-require "../loop/events"
+require "genagent/loop/events"
 
 module H2code
   module Acp

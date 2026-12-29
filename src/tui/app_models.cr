@@ -1,3 +1,5 @@
+require "genagent/llm/types"
+require "genagent/tools/tool"
 module H2code
   module TUI
     struct ReadGroupEntry

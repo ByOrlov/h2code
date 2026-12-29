@@ -17,6 +17,7 @@ require "./cli"
 #                     this daemon; enabling/starting stays with the user
 #   --help, -h        show usage and exit; unknown arguments are rejected
 #                     with the same usage text (exit code 2)
+require "../h2code_core"
 module TgBot
   def self.main(argv : Array(String)) : Nil
     if Cli.help?(argv)

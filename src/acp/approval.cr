@@ -1,5 +1,5 @@
 require "json"
-require "../permission/manager"
+require "genagent/permission/manager"
 require "./json_rpc"
 
 module H2code

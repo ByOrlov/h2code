@@ -1,5 +1,12 @@
+require "genagent/notify/config"
+
 module H2code
   module Notify
+    # The Config struct lives in the genagent shard (it is part of the shared
+    # config.json schema); the host runtime keeps the historical
+    # `H2code::Notify::Config` spelling via this alias.
+    alias Config = GenAgent::Notify::Config
+
     # Fan-out + per-channel gating. Holds the optional Terminal, Player, and
     # Webhook instances and is called once per transition. Respects per-channel
     # `enabled` flags and the global master switch (off = the whole subsystem

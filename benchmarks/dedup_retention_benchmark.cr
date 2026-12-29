@@ -5,18 +5,18 @@
 # Run with:
 #   crystal run benchmarks/dedup_retention_benchmark.cr --warnings none --no-color
 require "json"
-require "../src/llm/types"
-require "../src/llm/token_counter"
-require "../src/context/memory"
-require "../src/context/budget"
-require "../src/context/undo"
-require "../src/context/overflow"
-require "../src/tools/tool"
-require "../src/loop/events"
-require "../src/loop/dedup"
-require "../src/permission/manager"
-require "../src/permission/danger"
-require "../src/permission/policies"
+require "genagent/llm/types"
+require "genagent/llm/token_counter"
+require "genagent/context/memory"
+require "genagent/context/budget"
+require "genagent/context/undo"
+require "genagent/context/overflow"
+require "genagent/tools/tool"
+require "genagent/loop/events"
+require "genagent/loop/dedup"
+require "genagent/permission/manager"
+require "genagent/permission/danger"
+require "genagent/permission/policies"
 
 struct Measurement
   property label : String

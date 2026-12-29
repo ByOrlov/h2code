@@ -13,7 +13,7 @@
 # Output contract: a report, then a final "OK" or "FAIL" line. Exits 1 on
 # failure.
 
-require "../src/tools/run_rg"
+require "genagent/tools/run_rg"
 
 problems = [] of String
 

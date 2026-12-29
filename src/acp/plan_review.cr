@@ -1,5 +1,5 @@
 require "json"
-require "../tools/plan_mode"
+require "genagent/tools/plan_mode"
 require "./json_rpc"
 
 module H2code

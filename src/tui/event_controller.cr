@@ -1,3 +1,12 @@
+require "genagent/context/memory"
+require "genagent/loop/events"
+require "genagent/permission/manager"
+require "genagent/tools/ask_user_question"
+require "genagent/tools/bash"
+require "genagent/tools/ci"
+require "genagent/tools/names"
+require "genagent/tools/plan_mode"
+require "genagent/tools/task"
 module H2code
   module TUI
     module EventController

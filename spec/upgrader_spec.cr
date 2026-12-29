@@ -1,8 +1,8 @@
 require "spec"
 require "file_utils"
 require "../src/version"
-require "../src/version_compare"
-require "../src/home_port"
+require "genagent/version_compare"
+require "genagent/home_port"
 require "../src/i18n/i18n"
 require "../src/upgrader"
 

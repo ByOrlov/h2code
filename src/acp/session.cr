@@ -1,8 +1,8 @@
 require "json"
-require "../loop/agent"
-require "../loop/events"
-require "../session/store"
-require "../permission/manager"
+require "genagent/loop/agent"
+require "genagent/loop/events"
+require "genagent/session/store"
+require "genagent/permission/manager"
 require "./json_rpc"
 require "./event_translator"
 
