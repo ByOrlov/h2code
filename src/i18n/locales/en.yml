@@ -53,6 +53,8 @@ en:
     pick_provider: "Use ↑/↓ to pick a provider, then Enter"
     enter_api_key_hint: "Enter API key  (%{hint})"
     enter_api_key: "Enter API key..."
+    enter_api_key_optional: "API key for the remote server (press Enter to skip if the server runs keyless)"
+    invalid_endpoint: "Invalid endpoint — expected an http(s)://host:port URL"
     enter_endpoint: "Endpoint [%{value}] — press Enter to use default"
     enter_model: "Model [%{value}] — press Enter to use default"
     enable_yolo: "Enable trust by default so agent actions are auto-approved and work is faster? [Y/n]"

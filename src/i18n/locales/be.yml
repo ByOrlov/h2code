@@ -53,6 +53,8 @@ be:
     pick_provider: "Выкарыстоўвайце ↑/↓ для выбару пастаўшчыка, затым Enter"
     enter_api_key_hint: "Увядзіце API-ключ  (%{hint})"
     enter_api_key: "Увядзіце API-ключ..."
+    enter_api_key_optional: "API-ключ для аддаленага сервера (Enter — прапусціць, калі сервер без ключа)"
+    invalid_endpoint: "Неверны адрас — чакаецца URL виду http(s)://хост:порт"
     enter_endpoint: "Endpoint [%{value}] — Enter для значэння па змаўчанні"
     enter_model: "Мадэль [%{value}] — Enter для значэння па змаўчанні"
     enable_yolo: "Уключыць давер па змаўчанні, каб не падцвярджваць кожнае дзеянне агента і паскорыць працу? [Y/n]"

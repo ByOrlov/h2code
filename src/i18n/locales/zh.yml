@@ -53,6 +53,8 @@ zh:
     pick_provider: "使用 ↑/↓ 选择提供商，然后按 Enter"
     enter_api_key_hint: "输入 API 密钥  (%{hint})"
     enter_api_key: "输入 API 密钥..."
+    enter_api_key_optional: "远程服务器的 API 密钥（若服务器无需密钥，按 Enter 跳过）"
+    invalid_endpoint: "无效的地址 — 应为 http(s)://主机:端口 格式的 URL"
     enter_endpoint: "Endpoint [%{value}] — 按 Enter 使用默认值"
     enter_model: "模型 [%{value}] — 按 Enter 使用默认值"
     enable_yolo: "默认开启信任，无需逐条确认 agent 的操作并加快工作速度？[Y/n]"

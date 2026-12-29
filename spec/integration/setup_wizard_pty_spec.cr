@@ -74,6 +74,47 @@ require "../support/pty_session"
         end
       end
 
+      it "first run: basalt on a remote endpoint asks for the API key" do
+        with_tmpdir do |dir|
+          home = File.join(dir, "home")
+          Dir.mkdir_p(home)
+          config_path = File.join(home, ".h2code", "config.json")
+
+          session = PtySession.new(bin, env: pty_env(home), clear_env: true)
+          begin
+            session.read_until("Select provider", 20.seconds).should_not be_nil
+            session.send("\r") # basalt is first in the registry (A→Z)
+            # No "No API key needed" line: the key step is undecided until
+            # the endpoint is entered, and a remote endpoint plans it.
+            session.send("http://192.168.0.50:8081/v1\r")
+            session.read_until("API key for the remote server", 10.seconds).should_not be_nil
+            session.send("\e[200~sk-pty-basalt\e[201~")
+            session.send("\r")
+            session.send("\r") # model default
+            session.send("\r") # yolo
+
+            deadline = Time.monotonic + 15.seconds
+            until File.exists?(config_path) || Time.monotonic > deadline
+              sleep 100.milliseconds
+            end
+            File.exists?(config_path).should be_true
+
+            config = JSON.parse(File.read(config_path))
+            config["provider"]["default"].should eq("basalt")
+            config["provider"]["basalt"]["endpoint"].should eq("http://192.168.0.50:8081/v1")
+            config["provider"]["basalt"]["api_key"].should eq("sk-pty-basalt")
+
+            # The pasted key is masked with bullets — never printed verbatim.
+            session.output.should_not contain("sk-pty-basalt")
+
+            session.send("\u{3}\u{3}")
+            session.wait_exit(10.seconds).should be_true
+          ensure
+            session.close
+          end
+        end
+      end
+
       it "first run: keyed provider (zai) — arrows, bracketed-pasted key, typed model" do
         with_tmpdir do |dir|
           home = File.join(dir, "home")

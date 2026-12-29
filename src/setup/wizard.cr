@@ -27,6 +27,11 @@ module H2code
     enum Requirement
       Provider
       Key
+      # Conditional optional key (basalt with a non-loopback endpoint):
+      # local GPU servers are keyless on 127.0.0.1 but may run with
+      # `--api-key` when exposed to the LAN — the step is planned only
+      # after a remote endpoint is entered, and empty Enter skips it.
+      ApiKey
       Endpoint
       Model
       Yolo
@@ -66,6 +71,17 @@ module H2code
 
       def requirement : Requirement
         Requirement::Key
+      end
+    end
+
+    struct Filled::ApiKey < Filled
+      getter value : String
+
+      def initialize(@value : String)
+      end
+
+      def requirement : Requirement
+        Requirement::ApiKey
       end
     end
 
@@ -122,38 +138,43 @@ module H2code
     struct State
       getter provider : Filled::Provider?
       getter key : Filled::Key?
+      getter api_key : Filled::ApiKey?
       getter endpoint : Filled::Endpoint?
       getter model : Filled::Model?
       getter yolo : Filled::Yolo?
 
       def initialize(@provider : Filled::Provider? = nil, @key : Filled::Key? = nil,
-                     @endpoint : Filled::Endpoint? = nil, @model : Filled::Model? = nil,
-                     @yolo : Filled::Yolo? = nil)
+                     @api_key : Filled::ApiKey? = nil, @endpoint : Filled::Endpoint? = nil,
+                     @model : Filled::Model? = nil, @yolo : Filled::Yolo? = nil)
       end
 
       def with(f : Filled::Provider) : State
-        State.new(f, key, endpoint, model, yolo)
+        State.new(f, key, api_key, endpoint, model, yolo)
       end
 
       def with(f : Filled::Key) : State
-        State.new(provider, f, endpoint, model, yolo)
+        State.new(provider, f, api_key, endpoint, model, yolo)
+      end
+
+      def with(f : Filled::ApiKey) : State
+        State.new(provider, key, f, endpoint, model, yolo)
       end
 
       def with(f : Filled::Endpoint) : State
-        State.new(provider, key, f, model, yolo)
+        State.new(provider, key, api_key, f, model, yolo)
       end
 
       def with(f : Filled::Model) : State
-        State.new(provider, key, endpoint, f, yolo)
+        State.new(provider, key, api_key, endpoint, f, yolo)
       end
 
       def with(f : Filled::Yolo) : State
-        State.new(provider, key, endpoint, model, f)
+        State.new(provider, key, api_key, endpoint, model, f)
       end
 
       # What is closed so far — the closings know it themselves.
       def filled : Array(Filled)
-        [provider, key, endpoint, model, yolo].compact
+        [provider, key, api_key, endpoint, model, yolo].compact
       end
 
       # The goal, reached: a complete Result. Nil while anything is missing,
@@ -161,15 +182,18 @@ module H2code
       def result? : Result?
         return nil unless Setup.missing(self).empty?
         p = provider || return nil
-        Result.new(p.choice.name, key.try(&.value) || "", endpoint.try(&.value) || "",
-          model.try(&.value) || "", yolo.try(&.value?) || false, key.try(&.kept?) || false)
+        # The required Key (cloud providers) and the conditional ApiKey
+        # (basalt on a remote endpoint) are mutually exclusive by provider.
+        Result.new(p.choice.name, key.try(&.value) || api_key.try(&.value) || "",
+          endpoint.try(&.value) || "", model.try(&.value) || "",
+          yolo.try(&.value?) || false, key.try(&.kept?) || false)
       end
 
       # Collected values for a throwaway provider (live model-list fetch).
       def scratch : Scratch?
         p = provider || return nil
-        Scratch.new(p.choice.name, key.try(&.value), endpoint.try(&.value),
-          model.try(&.value))
+        Scratch.new(p.choice.name, key.try(&.value) || api_key.try(&.value),
+          endpoint.try(&.value), model.try(&.value))
       end
     end
 
@@ -181,10 +205,36 @@ module H2code
       if p = state.provider
         reqs << Requirement::Key if p.choice.needs_key?
         reqs << Requirement::Endpoint
+        reqs << Requirement::ApiKey if conditional_api_key?(state)
         reqs << Requirement::Model
         reqs << Requirement::Yolo
       end
       reqs
+    end
+
+    # Providers served by a keyless local engine: no key on loopback, but a
+    # key becomes necessary once the endpoint points beyond this machine.
+    CONDITIONAL_KEY_PROVIDERS = %w[basalt]
+
+    # True when the ApiKey step is planned for the current fill-level: a
+    # conditional-key provider whose endpoint is already filled and points
+    # beyond the local machine. Before the endpoint is entered the step
+    # cannot be decided — it appears between Endpoint and Model.
+    def self.conditional_api_key?(state : State) : Bool
+      p = state.provider || return false
+      return false unless CONDITIONAL_KEY_PROVIDERS.includes?(p.choice.name)
+      ep = state.endpoint.try(&.value) || return false
+      !loopback_endpoint?(ep)
+    end
+
+    # True when `endpoint` targets this machine (loopback host). Same set as
+    # the proxy bypass; an unparseable or host-less endpoint counts as remote.
+    def self.loopback_endpoint?(endpoint : String) : Bool
+      host = URI.parse(endpoint).host.try(&.downcase)
+      return false unless host
+      # IPv6 literals keep their brackets in URI#host ([::1]).
+      host = host.lstrip('[').rstrip(']')
+      host.in?("localhost", "127.0.0.1", "::1")
     end
 
     # Pure total function, derived from the fill-level data — no step types,
@@ -215,6 +265,26 @@ module H2code
       else
         Filled::Key.new(input, kept: false)
       end
+    end
+
+    # Optional key for a conditional-key provider (basalt on a remote
+    # endpoint): empty Enter means the server runs keyless.
+    def self.submit_api_key(state : State, input : String) : Filled::ApiKey
+      state.provider || raise ArgumentError.new("BUG: api key submit without a provider")
+      Filled::ApiKey.new(input.strip)
+    end
+
+    # Non-nil error message when `endpoint` is not a usable HTTP(S) URL —
+    # a mistyped address ("http:/host:port/v1", single slash, or no scheme)
+    # must be rejected at the Endpoint step instead of failing later as
+    # dead chats. Empty input never reaches this check: the caller turns
+    # it into the provider's default.
+    def self.endpoint_error(endpoint : String) : String?
+      uri = URI.parse(endpoint.strip)
+      valid = uri.scheme.in?("http", "https") && !uri.host.to_s.empty?
+      valid ? nil : H2code.t("setup.invalid_endpoint")
+    rescue
+      H2code.t("setup.invalid_endpoint")
     end
 
     def self.submit_endpoint(state : State, input : String) : Filled::Endpoint
@@ -261,6 +331,8 @@ module H2code
         else
           H2code.t("setup.existing_key", k: mask_key(p.existing_key))
         end
+      when Requirement::ApiKey
+        H2code.t("setup.enter_api_key_optional")
       when Requirement::Endpoint
         p = state.provider || raise "BUG: endpoint step planned without a provider"
         H2code.t("setup.enter_endpoint", value: p.choice.default_endpoint)
@@ -291,7 +363,8 @@ module H2code
       requirements(state).compact_map do |r|
         next nil if chosen && r == Requirement::Provider
         kind = closed.includes?(r) ? :closed : (current == r ? :current : :pending)
-        ProgressStep.new(r.to_s.downcase, kind)
+        name = r == Requirement::ApiKey ? "api_key" : r.to_s.downcase
+        ProgressStep.new(name, kind)
       end
     end
 
@@ -304,6 +377,8 @@ module H2code
       when Requirement::Key
         p = state.provider || raise "BUG: key step planned without a provider"
         p.existing_key.empty? ? "credentials" : "existing_key"
+      when Requirement::ApiKey
+        "api_key"
       when Requirement::Endpoint
         "endpoint"
       when Requirement::Model
@@ -427,6 +502,11 @@ module H2code
         config.maya_endpoint = endpoint if endpoint
         config.maya_model = model if model
       when "basalt"
+        # An empty api_key (skipped step) must not clobber a stored key on
+        # re-configuration.
+        if k = api_key
+          config.basalt_api_key = k unless k.empty?
+        end
         config.basalt_endpoint = endpoint if endpoint
         config.basalt_model = model if model
       else

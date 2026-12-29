@@ -92,9 +92,12 @@ module H2code
           if !choice.needs_key?
             # Keyless provider: the Key requirement does not exist for it,
             # but still show a transcript entry so the user knows why no key
-            # was asked.
-            emit_to_log(Message.new("system",
-              "No API key needed for #{choice.name}."))
+            # was asked. Conditional-key providers (basalt) are exempt — the
+            # ApiKey step appears on its own when the endpoint is remote.
+            unless H2code::Setup::CONDITIONAL_KEY_PROVIDERS.includes?(choice.name)
+              emit_to_log(Message.new("system",
+                "No API key needed for #{choice.name}."))
+            end
           end
           advance_setup_step
         when .escape?, .ctrl_d?
@@ -141,6 +144,9 @@ module H2code
                 H2code.t("setup.existing_key_note", k: Setup.mask_key(p.existing_key))))
             end
           end
+          @editor.clear
+        when Setup::Requirement::ApiKey
+          @status = "Setup: api_key"
           @editor.clear
         when Setup::Requirement::Endpoint
           @status = "Setup: endpoint"
@@ -285,15 +291,16 @@ module H2code
       end
 
       # May the user submit an empty editor at the currently planned step?
-      # Endpoint/Model keep their default, Yolo counts it as "yes", Key only
-      # when a stored key exists (keep-or-reconfigure).
+      # Endpoint/Model keep their default, Yolo counts it as "yes", the
+      # conditional ApiKey skips the key, Key only when a stored key exists
+      # (keep-or-reconfigure).
       private def setup_accepts_empty_submit? : Bool
         state = setup_current
         case Setup.missing(state).first?
         when Setup::Requirement::Key
           p = state.provider || return false
           !p.existing_key.empty?
-        when Setup::Requirement::Endpoint, Setup::Requirement::Model, Setup::Requirement::Yolo
+        when Setup::Requirement::ApiKey, Setup::Requirement::Endpoint, Setup::Requirement::Model, Setup::Requirement::Yolo
           true
         else
           false
@@ -309,8 +316,21 @@ module H2code
         filled = case head
                  when Setup::Requirement::Key
                    Setup.submit_key(state, text)
+                 when Setup::Requirement::ApiKey
+                   Setup.submit_api_key(state, text)
                  when Setup::Requirement::Endpoint
-                   Setup.submit_endpoint(state, text)
+                   # A mistyped URL is rejected here, on the step, instead of
+                   # producing a config that can't chat: stay on the step so
+                   # the user can retype (history untouched).
+                   if text.empty?
+                     Setup.submit_endpoint(state, text)
+                   elsif (err = Setup.endpoint_error(text))
+                     emit_to_log(Message.new("error", err))
+                     @dirty = true
+                     return
+                   else
+                     Setup.submit_endpoint(state, text)
+                   end
                  when Setup::Requirement::Model
                    Setup.submit_model(state, text)
                  when Setup::Requirement::Yolo
@@ -323,6 +343,9 @@ module H2code
         case filled
         when Setup::Filled::Key
           display = filled.kept? ? "(keep existing key)" : "#{"•" * {filled.value.size, 8}.min}"
+          emit_to_log(Message.new("user", display))
+        when Setup::Filled::ApiKey
+          display = filled.value.empty? ? "(no API key)" : "#{"•" * {filled.value.size, 8}.min}"
           emit_to_log(Message.new("user", display))
         when Setup::Filled::Endpoint, Setup::Filled::Model
           emit_to_log(Message.new("user", text.empty? ? "(default)" : text))

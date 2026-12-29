@@ -18,6 +18,8 @@ def submit_step(state : H2code::Setup::State, text : String) : H2code::Setup::St
   filled = case head
            when H2code::Setup::Requirement::Key
              H2code::Setup.submit_key(state, text)
+           when H2code::Setup::Requirement::ApiKey
+             H2code::Setup.submit_api_key(state, text)
            when H2code::Setup::Requirement::Endpoint
              H2code::Setup.submit_endpoint(state, text)
            when H2code::Setup::Requirement::Model
@@ -87,6 +89,7 @@ describe H2code::Setup do
     it "each Filled type closes the requirement named after it" do
       {H2code::Setup::Filled::Provider.new(choice_for("zai")),
        H2code::Setup::Filled::Key.new("k"),
+       H2code::Setup::Filled::ApiKey.new("k"),
        H2code::Setup::Filled::Endpoint.new("e"),
        H2code::Setup::Filled::Model.new("m"),
        H2code::Setup::Filled::Yolo.new(false)}.each do |filled|
@@ -100,6 +103,10 @@ describe H2code::Setup do
       H2code::Setup.submit_endpoint(state, "e").should be_a(H2code::Setup::Filled::Endpoint)
       H2code::Setup.submit_model(state, "m").should be_a(H2code::Setup::Filled::Model)
       H2code::Setup.submit_yolo("y").should be_a(H2code::Setup::Filled::Yolo)
+
+      # The conditional ApiKey closes its requirement on a remote basalt.
+      basalt = submit_step(select_provider("basalt"), "http://192.168.0.50:8081/v1")
+      H2code::Setup.submit_api_key(basalt, "sk").should be_a(H2code::Setup::Filled::ApiKey)
     end
   end
 
@@ -170,6 +177,127 @@ describe H2code::Setup do
       state.key.not_nil!.value.should eq("sk-new-key-999")
       state.key.not_nil!.kept?.should be_false
       H2code::Setup.missing(state).first?.should eq(H2code::Setup::Requirement::Endpoint)
+    end
+  end
+
+  describe "fill-level — conditional key (basalt on a remote endpoint)" do
+    remote = "http://192.168.0.50:8081/v1"
+
+    it "loopback_endpoint? matches loopback hosts only" do
+      H2code::Setup.loopback_endpoint?("http://localhost:11434/v1").should be_true
+      H2code::Setup.loopback_endpoint?("http://127.0.0.1:8080/v1").should be_true
+      H2code::Setup.loopback_endpoint?("http://[::1]:8080/v1").should be_true
+      H2code::Setup.loopback_endpoint?("http://192.168.0.50:8081/v1").should be_false
+      H2code::Setup.loopback_endpoint?("http://gpu.local:8081/v1").should be_false
+      H2code::Setup.loopback_endpoint?("not a url").should be_false
+    end
+
+    it "plans no ApiKey step for the loopback default endpoint" do
+      state = select_provider("basalt")
+      state = submit_step(state, "") # endpoint default (127.0.0.1)
+      H2code::Setup.missing(state).should eq([
+        H2code::Setup::Requirement::Model,
+        H2code::Setup::Requirement::Yolo,
+      ])
+    end
+
+    it "plans ApiKey between Endpoint and Model for a remote endpoint" do
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      H2code::Setup.missing(state).should eq([
+        H2code::Setup::Requirement::ApiKey,
+        H2code::Setup::Requirement::Model,
+        H2code::Setup::Requirement::Yolo,
+      ])
+      H2code::Setup.progress_steps(state).map(&.name)
+        .should eq(["endpoint", "api_key", "model", "yolo"])
+    end
+
+    it "other keyless providers never plan the ApiKey step" do
+      state = select_provider("ollama")
+      state = submit_step(state, remote)
+      H2code::Setup.missing(state).should_not contain(H2code::Setup::Requirement::ApiKey)
+    end
+
+    it "empty Enter skips the key (keyless remote server)" do
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      state = submit_step(state, "")
+      state.api_key.not_nil!.value.should eq("")
+      H2code::Setup.missing(state).first?.should eq(H2code::Setup::Requirement::Model)
+    end
+
+    it "typed key is stripped and carried to the result" do
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      state = submit_step(state, "  sk-basalt-123  ")
+      state.api_key.not_nil!.value.should eq("sk-basalt-123")
+      state = submit_step(state, "") # model default
+      state = submit_step(state, "n") # yolo declined
+      result = state.result?.not_nil!
+      result.api_key.should eq("sk-basalt-123")
+      result.endpoint.should eq(remote)
+    end
+
+    it "completed flow writes basalt_api_key into the config" do
+      config = H2code::Config::Config.new
+      config.basalt_api_key = "sk-old"
+
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      state = submit_step(state, "sk-basalt-123")
+      state = submit_step(state, "") # model default
+      state = submit_step(state, "n") # yolo declined
+      state.result?.not_nil!.apply_to(config)
+      config.provider_name.should eq("basalt")
+      config.basalt_api_key.should eq("sk-basalt-123")
+      config.basalt_endpoint.should eq(remote)
+      config.basalt_model.should eq("default")
+    end
+
+    it "skipped key keeps a stored basalt key on re-configuration" do
+      config = H2code::Config::Config.new
+      config.basalt_api_key = "sk-stored-basalt"
+
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      state = submit_step(state, "") # skip the key
+      state = submit_step(state, "")
+      state = submit_step(state, "n")
+      state.result?.not_nil!.apply_to(config)
+      config.basalt_api_key.should eq("sk-stored-basalt")
+    end
+
+    it "placeholder asks for the API key at the conditional step" do
+      state = select_provider("basalt")
+      state = submit_step(state, remote)
+      H2code::Setup.placeholder(state).should contain("API key")
+      H2code::Setup.step_name(state).should eq("api_key")
+    end
+  end
+
+  describe "endpoint validation" do
+    it "accepts well-formed http(s) URLs" do
+      H2code::Setup.endpoint_error("http://192.168.0.148:8081/v1").should be_nil
+      H2code::Setup.endpoint_error("https://api.deepseek.com/v1").should be_nil
+      H2code::Setup.endpoint_error("http://localhost:11434/v1").should be_nil
+      H2code::Setup.endpoint_error("  https://api.groq.com/openai/v1  ").should be_nil
+    end
+
+    it "rejects mistyped URLs" do
+      # The single-slash typo the wizard used to accept silently.
+      H2code::Setup.endpoint_error("http:/192.168.0.148:8081/v1").should_not be_nil
+      H2code::Setup.endpoint_error("192.168.0.148:8081/v1").should_not be_nil
+      H2code::Setup.endpoint_error("ftp://gpu:8081/v1").should_not be_nil
+      H2code::Setup.endpoint_error("http://").should_not be_nil
+      H2code::Setup.endpoint_error("not a url").should_not be_nil
+    end
+
+    it "every provider default endpoint passes validation" do
+      H2code::Setup.choices.each do |choice|
+        H2code::Setup.endpoint_error(choice.default_endpoint).should be_nil,
+          "#{choice.name} default endpoint invalid: #{choice.default_endpoint}"
+      end
     end
   end
 

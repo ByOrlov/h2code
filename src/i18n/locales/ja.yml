@@ -53,6 +53,8 @@ ja:
     pick_provider: "↑/↓ でプロバイダーを選択し、Enter を押してください"
     enter_api_key_hint: "API キーを入力  (%{hint})"
     enter_api_key: "API キーを入力..."
+    enter_api_key_optional: "リモートサーバーの API キー（キー不要なら Enter でスキップ）"
+    invalid_endpoint: "無効なエンドポイントです — http(s)://ホスト:ポート の URL を指定してください"
     enter_endpoint: "Endpoint [%{value}] — Enter でデフォルトを使用"
     enter_model: "モデル [%{value}] — Enter でデフォルトを使用"
     enable_yolo: "デフォルトで信頼を有効にし、エージェントの操作を毎回確認せずに作業を速めますか？ [Y/n]"

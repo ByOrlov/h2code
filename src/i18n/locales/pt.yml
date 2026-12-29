@@ -53,6 +53,8 @@ pt:
     pick_provider: "Use ↑/↓ para escolher um provedor, depois Enter"
     enter_api_key_hint: "Digite a chave de API  (%{hint})"
     enter_api_key: "Digite a chave de API..."
+    enter_api_key_optional: "Chave de API para o servidor remoto (Enter para pular se o servidor não exigir chave)"
+    invalid_endpoint: "Endpoint inválido — esperada uma URL http(s)://host:porta"
     enter_endpoint: "Endpoint [%{value}] — pressione Enter para usar o padrão"
     enter_model: "Modelo [%{value}] — pressione Enter para usar o padrão"
     enable_yolo: "Ativar confiança por padrão para não confirmar cada ação do agente e acelerar o trabalho? [Y/n]"
