@@ -567,6 +567,52 @@ describe H2code::Tools::InMemoryTaskService do
       info.status.terminal?.should be_true
     end
   end
+
+  it "does not raise Channel::ClosedError when stopping a task whose monitor already closed the channel" do
+    Dir.tempdir.tap do |tmp|
+      store = H2code::Session::Store.new(File.join(tmp, "task-closed-#{Random::Secure.hex(4)}"))
+      svc = H2code::Tools::InMemoryTaskService.new(store)
+
+      process = Process.new("true", [] of String, input: Process::Redirect::Close,
+        output: Process::Redirect::Close, error: Process::Redirect::Close)
+      exit_ch = Channel(Process::Status).new(1)
+
+      info = make_task("bash-closed", status: H2code::Tools::AgentTaskStatus::Running, pid: process.pid.to_i64)
+      svc.register(info)
+      svc.register_process("bash-closed", process, exit_ch)
+
+      # Simulate the monitor publishing + closing the channel while the
+      # recorded status is still Running — the pre-fix race window.
+      status = process.wait
+      exit_ch.send(status)
+      exit_ch.close
+
+      stopped = svc.stop("bash-closed", "test stop after close")
+      stopped.try(&.status.terminal?).should be_true
+    end
+  end
+
+  it "returns the task from wait when the channel is already closed" do
+    Dir.tempdir.tap do |tmp|
+      store = H2code::Session::Store.new(File.join(tmp, "task-wait-#{Random::Secure.hex(4)}"))
+      svc = H2code::Tools::InMemoryTaskService.new(store)
+
+      process = Process.new("true", [] of String, input: Process::Redirect::Close,
+        output: Process::Redirect::Close, error: Process::Redirect::Close)
+      exit_ch = Channel(Process::Status).new(1)
+
+      info = make_task("bash-wait", status: H2code::Tools::AgentTaskStatus::Running, pid: process.pid.to_i64)
+      svc.register(info)
+      svc.register_process("bash-wait", process, exit_ch)
+
+      status = process.wait
+      exit_ch.send(status)
+      exit_ch.close
+
+      svc.wait("bash-wait").should_not be_nil
+      svc.wait("bash-wait", 1000).should_not be_nil
+    end
+  end
 end
 
 describe H2code::Session::Store do

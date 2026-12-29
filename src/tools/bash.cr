@@ -618,7 +618,10 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
         )
         svc.register(info)
 
-        exit_ch = Channel(Process::Status).new
+        # Buffered: senders never block. TaskStop / TaskOutput(block=true)
+        # may receive from it; the monitor below is the authoritative
+        # finalizer either way. Same discipline as the detach path.
+        exit_ch = Channel(Process::Status).new(1)
         svc.register_process(task_id, process, exit_ch)
 
         # Monitor fiber: capture output to file, wait for exit, update status,
@@ -703,9 +706,11 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
         file.close
 
         status = process.wait
-        exit_ch.send(status)
-        exit_ch.close
 
+        # Finalize status + output BEFORE publishing the exit status on
+        # exit_ch — same contract as the detach path. After send/close no
+        # observer can ever see a closed channel with a non-terminal status,
+        # so TaskStop / wait cannot race into Channel::ClosedError.
         info = svc.get_task(task_id) || raise "task not found: #{task_id}"
         now_ms = Time.utc.to_unix_ms
         info.ended_at = now_ms
@@ -731,6 +736,9 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
           truncated: preview.bytesize >= Task::OUTPUT_PREVIEW_BYTES)
 
         svc.persist_task_meta(task_id) if svc.is_a?(InMemoryTaskService)
+
+        exit_ch.send(status)
+        exit_ch.close
 
         # Deliver the completion notification unless suppressed.
         deliver_completion(svc, task_id, command, output_path) unless svc.notification_suppressed?(task_id)

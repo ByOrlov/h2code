@@ -296,9 +296,14 @@ module H2code
           if process = handle.process
             kill_process(process)
             if ch = handle.exit_channel
-              select
-              when ch.receive
-              when timeout(6.seconds)
+              begin
+                select
+                when ch.receive
+                when timeout(6.seconds)
+                end
+              rescue Channel::ClosedError
+                # The monitor already finalized the task and closed the
+                # channel — treat it as a normal exit, never an error.
               end
             end
             unless task.status.terminal?
@@ -333,9 +338,13 @@ module H2code
             if process = handle.process
               kill_process(process)
               if ch = handle.exit_channel
-                select
-                when ch.receive
-                when timeout(6.seconds)
+                begin
+                  select
+                  when ch.receive
+                  when timeout(6.seconds)
+                  end
+                rescue Channel::ClosedError
+                  # Monitor already finalized + closed — normal exit.
                 end
               end
               unless task.status.terminal?
@@ -369,13 +378,18 @@ module H2code
         return task if task.status.terminal?
         handle = @handles[task_id]?
         return task unless handle && (ch = handle.exit_channel)
-        if t = timeout_ms
-          select
-          when ch.receive
-          when timeout(t.milliseconds)
+        begin
+          if t = timeout_ms
+            select
+            when ch.receive
+            when timeout(t.milliseconds)
+            end
+          else
+            ch.receive
           end
-        else
-          ch.receive
+        rescue Channel::ClosedError
+          # Monitor already finalized + closed — the task is terminal;
+          # fall through and return the finalized status.
         end
         @tasks[task_id]?
       end
