@@ -66,6 +66,7 @@ fa:
     lmstudio: "محلی — LM Studio"
     strata: "محلی — Strata"
     maya: "محلی — Maya"
+    basalt: "محلی — Basalt"
     zai: "Z.AI / Zhipu (GLM)"
     zai_hint: "دریافت کلید از https://z.ai"
   commands:

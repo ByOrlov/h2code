@@ -66,6 +66,7 @@ hi:
     lmstudio: "स्थानीय — LM Studio"
     strata: "स्थानीय — Strata"
     maya: "स्थानीय — Maya"
+    basalt: "स्थानीय — Basalt"
     zai: "Z.AI / Zhipu (GLM)"
     zai_hint: "कुंजी प्राप्त करें: https://z.ai"
   commands:

@@ -426,6 +426,9 @@ module H2code
       when "maya"
         config.maya_endpoint = endpoint if endpoint
         config.maya_model = model if model
+      when "basalt"
+        config.basalt_endpoint = endpoint if endpoint
+        config.basalt_model = model if model
       else
         if applier = CLOUD_APPLIERS[name]?
           applier.call(config, api_key, endpoint, model)

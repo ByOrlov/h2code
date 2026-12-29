@@ -112,6 +112,11 @@ module H2code
       property maya_endpoint : String? = nil
       property maya_model : String? = nil
       property maya_api_key : String = ""
+      # Basalt (local GPU server, a Strata fork for RTX 50 cards): optional —
+      # only set when the server requires a key.
+      property basalt_endpoint : String? = nil
+      property basalt_model : String? = nil
+      property basalt_api_key : String = ""
       property deepseek_api_key : String = ""
       property deepseek_endpoint : String = "https://api.deepseek.com/v1"
       property deepseek_model : String = "deepseek-chat"
@@ -397,6 +402,15 @@ module H2code
         if model = ENV["MAYA_MODEL"]?
           config.maya_model = model
         end
+        if key = ENV["BASALT_API_KEY"]?
+          config.basalt_api_key = key
+        end
+        if ep = ENV["BASALT_ENDPOINT"]?
+          config.basalt_endpoint = ep
+        end
+        if model = ENV["BASALT_MODEL"]?
+          config.basalt_model = model
+        end
         if key = ENV["DEEPSEEK_API_KEY"]?
           config.deepseek_api_key = key
         end
@@ -583,6 +597,11 @@ module H2code
             config.maya_api_key = maya["api_key"]?.try(&.as_s?) || ""
             config.maya_endpoint = maya["endpoint"]?.try(&.as_s?)
             config.maya_model = maya["model"]?.try(&.as_s?)
+          end
+          if basalt = provider["basalt"]?.try(&.as_h?)
+            config.basalt_api_key = basalt["api_key"]?.try(&.as_s?) || ""
+            config.basalt_endpoint = basalt["endpoint"]?.try(&.as_s?)
+            config.basalt_model = basalt["model"]?.try(&.as_s?)
           end
           if deepseek = provider["deepseek"]?.try(&.as_h?)
             config.deepseek_api_key = deepseek["api_key"]?.try(&.as_s?) || ""
@@ -840,6 +859,21 @@ module H2code
                     end
                   end
                 end
+                if @basalt_endpoint || @basalt_model || !@basalt_api_key.empty?
+                  json.field("basalt") do
+                    json.object do
+                      unless @basalt_api_key.empty?
+                        json.field("api_key", @basalt_api_key)
+                      end
+                      if ep = @basalt_endpoint
+                        json.field("endpoint", ep)
+                      end
+                      if m = @basalt_model
+                        json.field("model", m)
+                      end
+                    end
+                  end
+                end
                 json.field("deepseek") do
                   json.object do
                     json.field("api_key", @deepseek_api_key)
@@ -1024,6 +1058,7 @@ module H2code
         @zai_api_key = @zai_api_key.strip
         @strata_api_key = @strata_api_key.strip
         @maya_api_key = @maya_api_key.strip
+        @basalt_api_key = @basalt_api_key.strip
         @deepseek_api_key = @deepseek_api_key.strip
         @groq_api_key = @groq_api_key.strip
         @openrouter_api_key = @openrouter_api_key.strip
@@ -1068,6 +1103,7 @@ module H2code
         when "lmstudio"        then true
         when "strata"          then true
         when "maya"            then true
+        when "basalt"          then true
         when "deepseek"        then !deepseek_api_key.empty?
         when "groq"            then !groq_api_key.empty?
         when "openrouter"      then !openrouter_api_key.empty?
@@ -1084,7 +1120,7 @@ module H2code
       # The provider's stored API key ("" when none). Used by the setup wizard
       # to decide between forced reconfiguration (no key yet) and the
       # keep-or-reconfigure step (a key is already stored). Keyless providers
-      # (ollama, lmstudio, strata, maya) have no key by definition.
+      # (ollama, lmstudio, strata, maya, basalt) have no key by definition.
       def api_key_for(name : String?) : String
         case name
         when "moonshot"               then api_key.to_s

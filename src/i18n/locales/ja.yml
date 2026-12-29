@@ -66,6 +66,7 @@ ja:
     lmstudio: "ローカル — LM Studio"
     strata: "ローカル — Strata"
     maya: "ローカル — Maya"
+    basalt: "ローカル — Basalt"
     zai: "Z.AI / Zhipu (GLM)"
     zai_hint: "キーを取得: https://z.ai"
   commands:

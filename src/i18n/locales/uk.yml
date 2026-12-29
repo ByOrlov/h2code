@@ -66,6 +66,7 @@ uk:
     lmstudio: "Локально — LM Studio"
     strata: "Локально — Strata"
     maya: "Локально — Maya"
+    basalt: "Локально — Basalt"
     zai: "Z.AI / Zhipu (GLM)"
     zai_hint: "Отримати ключ: https://z.ai"
   commands:
