@@ -316,10 +316,10 @@ module H2code
         # active-zone wait line never disappears on a transient blip.
         property consecutive_failures : Int32 = 0
 
-        @started_mono : Time::Span
+        @started_mono : Time::Instant
 
         def initialize(@sha : String)
-          @started_mono = Time.monotonic
+          @started_mono = Time.instant
         end
 
         def short_sha : String
@@ -327,7 +327,7 @@ module H2code
         end
 
         def elapsed_s : Int32
-          (Time.monotonic - @started_mono).total_seconds.to_i.clamp(0..Int32::MAX)
+          (Time.instant - @started_mono).total_seconds.to_i.clamp(0..Int32::MAX)
         end
 
         def pending? : Bool

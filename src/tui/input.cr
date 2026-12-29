@@ -130,9 +130,9 @@ module H2code
       end
 
       private def collect_bytes : Nil
-        start = Time.monotonic
+        start = Time.instant
         loop do
-          elapsed = Time.monotonic - start
+          elapsed = Time.instant - start
           remaining = COLLECT_TIMEOUT - elapsed
           break if remaining <= Time::Span.zero
 

@@ -112,7 +112,7 @@ module H2code
 
       getter state : NetworkState = NetworkState::On
       @resume_count = 0
-      @last_resume_at : Time::Span? = nil
+      @last_resume_at : Time::Instant? = nil
       # One wakeup channel per parked waiter: a single OS event must wake
       # ALL of them (the turn supervisor and subagent supervisors can be
       # parked concurrently). The old shared unbuffered channel handed the
@@ -177,7 +177,7 @@ module H2code
         if wait_event(abort, probe_url) { on_wait.call }
           @state = NetworkState::On
           @resume_count += 1
-          @last_resume_at = Time.monotonic
+          @last_resume_at = Time.instant
           true
         else
           false
@@ -249,7 +249,7 @@ module H2code
       end
 
       private def can_auto_resume? : Bool
-        if (t = @last_resume_at) && (Time.monotonic - t) > RESUME_BUDGET_RESET_AFTER
+        if (t = @last_resume_at) && (Time.instant - t) > RESUME_BUDGET_RESET_AFTER
           @resume_count = 0
         end
         @resume_count < MAX_CONSECUTIVE_RESUMES
@@ -275,7 +275,8 @@ module H2code
           return false unless status == 0 # NOTIFY_STATUS_OK
 
           spawn(name: "netmon:darwin") do
-            io = IO::FileDescriptor.new(fd, blocking: false)
+            io = IO::FileDescriptor.new(fd)
+            IO::FileDescriptor.set_blocking(fd, false)
             # Each notification writes an int32 (the token) to the fd;
             # any readable data counts as one event.
             buf = Bytes.new(4)
@@ -310,7 +311,9 @@ module H2code
           end
 
           spawn(name: "netmon:linux") do
-            io = IO::FileDescriptor.new(fd.to_i32!, blocking: false)
+            io_fd = fd.to_i32!
+            io = IO::FileDescriptor.new(io_fd)
+            IO::FileDescriptor.set_blocking(io_fd, false)
             buf = Bytes.new(4096)
             loop do
               begin

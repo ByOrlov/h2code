@@ -110,14 +110,14 @@ module H2code
       # strictly smaller than the rejected `max_tokens`, so this terminates
       # even if the backend keeps refusing.
       def chat(messages : Array(Message), tools : Array(ToolDefinition)?,
-               system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+               system_prompt : String? = nil, aborted : -> Bool = -> { false },
                &block : MessagePart ->) : StepResult
-        super(messages, tools, system_prompt, aborted?) { |part| block.call(part) }
+        super(messages, tools, system_prompt, aborted) { |part| block.call(part) }
       rescue ex : ApiError
-        if (budget = parse_context_budget(ex.message)) && !aborted?.call
+        if (budget = parse_context_budget(ex.message)) && !aborted.call
           @context_retry_budget = budget
           begin
-            super(messages, tools, system_prompt, aborted?) { |part| block.call(part) }
+            super(messages, tools, system_prompt, aborted) { |part| block.call(part) }
           ensure
             @context_retry_budget = nil
           end

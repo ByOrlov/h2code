@@ -338,7 +338,7 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
         spawn { out_sink.copy_from(process.output); out_done.send(nil) }
         spawn { err_sink.copy_from(process.error); err_done.send(nil) }
 
-        deadline = Time.monotonic + timeout_s.seconds
+        deadline = Time.instant + timeout_s.seconds
         status : Process::Status? = nil
         timed_out = false
         aborted = false
@@ -352,7 +352,7 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
               aborted = true
               break
             end
-            if Time.monotonic >= deadline
+            if Time.instant >= deadline
               timed_out = true
               break
             end
@@ -1006,7 +1006,7 @@ For long-running commands, pass run_in_background: true. The tool returns immedi
     abstract class TerminalExecService
       abstract def run(command : String, cwd : String?,
                        env : Hash(String, String?), timeout_s : Int32?,
-                       aborted? : -> Bool) : TerminalExecResult
+                       aborted : -> Bool) : TerminalExecResult
     end
   end
 end

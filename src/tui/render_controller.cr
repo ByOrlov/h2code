@@ -3,10 +3,10 @@ module H2code
     module RenderController
       def render : Nil
         @render_mutex.synchronize do
-          t0 = Time.monotonic
+          t0 = Time.instant
           print build_render_output
           STDOUT.flush
-          @render_ms = ((Time.monotonic - t0).total_milliseconds + 0.5).to_i64
+          @render_ms = ((Time.instant - t0).total_milliseconds + 0.5).to_i64
           @render_pending = 0
         end
       end

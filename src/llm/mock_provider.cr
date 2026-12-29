@@ -478,7 +478,7 @@ module H2code
       end
 
       def chat(messages : Array(Message), tools : Array(ToolDefinition)?,
-               system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+               system_prompt : String? = nil, aborted : -> Bool = -> { false },
                &block : MessagePart ->) : StepResult
         current = @script[@step]? || @script.last
         @step += 1

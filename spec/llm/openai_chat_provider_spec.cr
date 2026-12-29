@@ -143,7 +143,7 @@ describe H2code::LLM::OpenAIChatProvider do
       abort_flag = -> { true }
 
       expect_raises(H2code::LLM::AbortedError) do
-        provider.chat([H2code::LLM::Message.user("hi")], nil, aborted?: abort_flag) { }
+        provider.chat([H2code::LLM::Message.user("hi")], nil, aborted: abort_flag) { }
       end
     end
 
@@ -161,7 +161,7 @@ describe H2code::LLM::OpenAIChatProvider do
       abort_flag = -> { chunk_count >= 1 }
 
       expect_raises(H2code::LLM::AbortedError) do
-        provider.chat([H2code::LLM::Message.user("hi")], nil, aborted?: abort_flag) do
+        provider.chat([H2code::LLM::Message.user("hi")], nil, aborted: abort_flag) do
           chunk_count += 1
         end
       end

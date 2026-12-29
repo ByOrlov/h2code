@@ -2558,13 +2558,13 @@ module H2code
 
     def run(command : String, cwd : String?,
             env : Hash(String, String?), timeout_s : Int32?,
-            aborted? : -> Bool) : Tools::TerminalExecResult
+            aborted : -> Bool) : Tools::TerminalExecResult
       terminal = @app.terminal
 
       # Headless fallback: no alt screen / termios dance. Just pipe + capture
       # (same as the normal Bash path — sudo will fail without /dev/tty).
       unless terminal.tty?
-        return run_headless(command, cwd, env, timeout_s, aborted?)
+        return run_headless(command, cwd, env, timeout_s, aborted)
       end
 
       # Terminal path: alt screen + cooked termios + pipe + relay + capture.
@@ -2612,7 +2612,7 @@ module H2code
           done_err.send(nil)
         end
 
-        status, timed_out, was_aborted = Tools::Tool.wait_for_exit(process, timeout_s, aborted?)
+        status, timed_out, was_aborted = Tools::Tool.wait_for_exit(process, timeout_s, aborted)
 
         # Wait for tee fibers to finish draining the pipes.
         done_out.receive
@@ -2637,7 +2637,7 @@ module H2code
 
     private def run_headless(command : String, cwd : String?,
                              env : Hash(String, String?), timeout_s : Int32?,
-                             aborted? : -> Bool) : Tools::TerminalExecResult
+                             aborted : -> Bool) : Tools::TerminalExecResult
       process = Process.new(
         command,
         shell: true,
@@ -2655,7 +2655,7 @@ module H2code
       spawn { stdout_ch.send(capture_only(process.output)) }
       spawn { stderr_ch.send(capture_only(process.error)) }
 
-      status, timed_out, was_aborted = Tools::Tool.wait_for_exit(process, timeout_s, aborted?)
+      status, timed_out, was_aborted = Tools::Tool.wait_for_exit(process, timeout_s, aborted)
 
       out_str = stdout_ch.receive
       err_str = stderr_ch.receive

@@ -77,11 +77,11 @@ module H2code
         "rg"
       end
 
-      # Like File.file? && File.executable?, but tolerant of Windows Store
+      # Like File.file? && File::Info.executable?, but tolerant of Windows Store
       # app-execution aliases in ...\WindowsApps\: stat-ing those reparse
       # points raises File::Error (access denied) instead of returning false.
       private def self.usable_binary?(path : String) : Bool
-        File.file?(path) && File.executable?(path)
+        File.file?(path) && File::Info.executable?(path)
       rescue File::Error
         false
       end
@@ -121,7 +121,7 @@ module H2code
       # Run `rg` with `args`. Returns the captured stdout/stderr (capped at
       # MAX_OUTPUT_BYTES / MAX_STDERR_BYTES) and an `exit_code`. On timeout the
       # process is SIGTERM'd, then SIGKILL'd after `SIGTERM_GRACE_S`. When
-      # `aborted?` fires the process is killed the same way so an ESC
+      # `aborted` fires the process is killed the same way so an ESC
       # interrupt tears the search down immediately.
       # Best-effort drain of a copier channel: normally the copier finished
       # right after the process died; a grandchild holding the pipe can
@@ -139,7 +139,7 @@ module H2code
 
       def self.run(args : Array(String), *, chdir : String? = nil,
                    timeout_s : Int32 = DEFAULT_TIMEOUT_S,
-                   aborted? : -> Bool = -> { false }) : Result
+                   aborted : -> Bool = -> { false }) : Result
         process = Process.new(
           rg_binary,
           args,
@@ -177,7 +177,7 @@ module H2code
         end
 
         status, timed_out, _aborted = Tool.wait_for_exit(
-          process, timeout_s, aborted?, kill_grace_s: SIGTERM_GRACE_S)
+          process, timeout_s, aborted, kill_grace_s: SIGTERM_GRACE_S)
 
         stdout_text = drain_text(stdout_done)
         stderr_text = drain_text(stderr_done)

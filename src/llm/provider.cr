@@ -34,11 +34,11 @@ module H2code
       #
       # Yields each streaming MessagePart (text deltas, tool-call deltas,
       # usage, finish reason) as they arrive, then returns the aggregated
-      # StepResult. `aborted?` is polled so the provider can tear down an
+      # StepResult. `aborted` is polled so the provider can tear down an
       # in-flight connection when the user cancels.
       abstract def chat(messages : Array(Message), tools : Array(ToolDefinition)?,
                         system_prompt : String? = nil,
-                        aborted? : -> Bool = -> { false },
+                        aborted : -> Bool = -> { false },
                         &block : MessagePart ->) : StepResult
 
       # Whether the active model accepts only `{"type":"text"}` content

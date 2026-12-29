@@ -34,7 +34,7 @@ private class ScriptedProvider < H2code::LLM::Provider
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
            system_prompt : String? = nil,
-           aborted? : -> Bool = -> { false },
+           aborted : -> Bool = -> { false },
            &_block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @requests << messages
     outcome = @outcomes.shift
@@ -449,7 +449,7 @@ private class FailingProvider < H2code::LLM::Provider
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
            system_prompt : String? = nil,
-           aborted? : -> Bool = -> { false },
+           aborted : -> Bool = -> { false },
            &_block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     raise "provider down"
   end

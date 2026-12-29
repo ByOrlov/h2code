@@ -94,9 +94,9 @@ module H2code
       private def watch_exit : Nil
         status = watch_exit_status
         message = if status.normal_exit?
-                    "[process exited with code #{status.exit_status}]"
+                    "[process exited with code #{status.exit_code}]"
                   else
-                    "[process terminated by signal #{status.exit_signal}]"
+                    "[process terminated by signal #{status.exit_signal?}]"
                   end
         @mutex.synchronize do
           @exit_message = message
@@ -158,7 +158,7 @@ module H2code
       # increments until `wait_ms` elapses, new data arrives, or the
       # process exits — whichever comes first.
       def read_new_output(wait_ms : Int32) : String
-        deadline = Time.monotonic + wait_ms.milliseconds
+        deadline = Time.instant + wait_ms.milliseconds
         loop do
           text, alive = @mutex.synchronize do
             pending = @chunks[@read_index..]
@@ -166,7 +166,7 @@ module H2code
             {pending.join, @exit_message.nil?}
           end
           return text unless text.empty?
-          return "" if !alive || Time.monotonic >= deadline
+          return "" if !alive || Time.instant >= deadline
           sleep 25.milliseconds
         end
       end

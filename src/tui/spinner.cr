@@ -15,7 +15,7 @@ module H2code
 
       @frame : Int32 = 0
       @active : Bool = false
-      @last_update : Time::Span = Time.monotonic
+      @last_update : Time::Instant = Time.instant
 
       def active? : Bool
         @active
@@ -24,7 +24,7 @@ module H2code
       def start : Nil
         @active = true
         @frame = 0
-        @last_update = Time.monotonic
+        @last_update = Time.instant
       end
 
       def stop : Nil
@@ -34,7 +34,7 @@ module H2code
       def render(io : IO, color : Int32 = 75) : Nil
         return unless @active
 
-        now = Time.monotonic
+        now = Time.instant
         if (now - @last_update).total_milliseconds >= 80
           @frame = (@frame + 1) % FRAMES.size
           @last_update = now

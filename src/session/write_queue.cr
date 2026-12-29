@@ -85,9 +85,9 @@ module H2code
       @pending = Deque(Op).new
       @signal = Channel(Nil).new(1)
       @started = false
-      @failing_since : Time::Span?
-      @last_warn_at : Time::Span?
-      @last_drop_warn_at : Time::Span?
+      @failing_since : Time::Instant?
+      @last_warn_at : Time::Instant?
+      @last_drop_warn_at : Time::Instant?
       @dropped_unwarned = 0
       @attempt = 0
       @flushed_during_episode = 0
@@ -170,9 +170,9 @@ module H2code
       # Block until the pending buffer drains (writer fiber flushed it) or
       # *timeout* elapses. Returns true when the buffer is empty.
       def flush(timeout : Time::Span = 5.seconds) : Bool
-        deadline = Time.monotonic + timeout
+        deadline = Time.instant + timeout
         until @pending.empty?
-          return false if Time.monotonic >= deadline
+          return false if Time.instant >= deadline
           sleep FLUSH_POLL
         end
         true
@@ -185,7 +185,7 @@ module H2code
       # First failure of an episode: buffer the op, warn, start the retry
       # fiber. Subsequent enqueues take the queueing path in `#enqueue`.
       private def enter_failure(op : Op, ex : Exception) : Nil
-        @failing_since = Time.monotonic unless @failing_since
+        @failing_since = Time.instant unless @failing_since
         @pending << op
         trim_overflow
         warn_failure(ex)
@@ -200,7 +200,7 @@ module H2code
         # Drops are summed between throttled warnings so a sustained
         # overflow doesn't flood the log zone one event at a time.
         @dropped_unwarned += dropped
-        now = Time.monotonic
+        now = Time.instant
         return if (last = @last_drop_warn_at) && (now - last) < WARN_INTERVAL
         @last_drop_warn_at = now
         notify_warning(H2code.t("ui.wire_queue_dropped", count: @dropped_unwarned))
@@ -237,7 +237,7 @@ module H2code
               # for ENOSPC/EISDIR/…, plus the unexpected) is a retryable
               # failure here: this fiber must never die, or the buffer
               # would hang and #flush would never return.
-              @failing_since = Time.monotonic unless @failing_since
+              @failing_since = Time.instant unless @failing_since
               warn_failure(ex)
               sleep RETRY_DELAYS[Math.min(@attempt, RETRY_DELAYS.size - 1)]
               @attempt += 1
@@ -248,7 +248,7 @@ module H2code
       end
 
       private def warn_failure(ex : Exception) : Nil
-        now = Time.monotonic
+        now = Time.instant
         return if (last = @last_warn_at) && (now - last) < WARN_INTERVAL
         @last_warn_at = now
         notify_warning(H2code.t("ui.wire_write_failed",

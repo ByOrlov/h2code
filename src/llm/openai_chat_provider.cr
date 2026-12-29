@@ -261,7 +261,7 @@ module H2code
       end
 
       def chat(messages : Array(Message), tools : Array(ToolDefinition)?,
-               system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+               system_prompt : String? = nil, aborted : -> Bool = -> { false },
                &block : MessagePart ->) : StepResult
         # Resolve the model's supported effort levels once (Moonshot wire only) so
         # build_request can decide whether to include the `effort` subfield.
@@ -287,7 +287,7 @@ module H2code
         finish_reason : String? = nil
         usage = Usage.new
 
-        stream_response(request, aborted?) do |chunk|
+        stream_response(request, aborted) do |chunk|
           chunk.choices.each do |choice|
             if fr = choice.finish_reason
               finish_reason = fr
@@ -502,7 +502,7 @@ module H2code
         end
       end
 
-      private def stream_response(request : ChatRequest, aborted? : -> Bool,
+      private def stream_response(request : ChatRequest, aborted : -> Bool,
                                   &block : StreamChunk ->)
         uri = URI.parse("#{@endpoint}/chat/completions")
 
@@ -576,26 +576,26 @@ module H2code
 
         # Stall clock: starts when the request is issued and resets on every
         # received chunk, so it covers both first-byte and mid-stream stalls.
-        last_activity = Time.monotonic
+        last_activity = Time.instant
 
         loop do
           select
           when chunk = chunks.receive?
             break if chunk.nil?
-            last_activity = Time.monotonic
+            last_activity = Time.instant
             block.call(chunk)
             # Abort can be set by the main loop fiber between chunks (via
             # Fiber.yield in the chat callback). Check immediately instead of
             # waiting for the timeout branch — during fast streaming (thinking
             # deltas arriving <100ms apart) the timeout never fires, so without
             # this check ESC/Ctrl+C would be ignored until the stream pauses.
-            if aborted?.call
+            if aborted.call
               chunks.close
               active.close!
               raise AbortedError.new
             end
           when timeout(100.milliseconds)
-            if aborted?.call
+            if aborted.call
               chunks.close
               active.close!
               raise AbortedError.new
@@ -605,7 +605,7 @@ module H2code
             # otherwise hang the agent forever — the loop above only ever
             # waits. Tear the connection down and let the agent loop's retry
             # policy re-issue the request.
-            if Time.monotonic - last_activity > @stream_stall_timeout
+            if Time.instant - last_activity > @stream_stall_timeout
               chunks.close
               active.close!
               raise StreamTimeoutError.new(@stream_stall_timeout.total_seconds)

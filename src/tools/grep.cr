@@ -320,7 +320,7 @@ module H2code
         status_ch = Channel(Process::Status).new # sync: kill ladder always re-enters receive, never closed
         spawn { status_ch.send(process.wait) }
 
-        deadline = Time.monotonic + DEFAULT_TIMEOUT_S.seconds
+        deadline = Time.instant + DEFAULT_TIMEOUT_S.seconds
         timed_out = false
         aborted = false
         status : Process::Status? = nil
@@ -335,7 +335,7 @@ module H2code
               aborted = true
               break
             end
-            if Time.monotonic >= deadline
+            if Time.instant >= deadline
               timed_out = true
               break
             end

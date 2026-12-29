@@ -72,29 +72,29 @@ module H2code
       # timeout(...)` wait that blocked tool fibers past an ESC interrupt:
       # the abort was invisible to the tool, so the child process ran to
       # completion (orphaned) and the tool only returned after
-      # `Loop.execute_tool`'s 2s grace expired. Polling `aborted?` here kills
+      # `Loop.execute_tool`'s 2s grace expired. Polling `aborted` here kills
       # the process within one `poll_interval` of the interrupt.
       def self.wait_for_exit(process : Process, timeout_s : Int32?,
-                             aborted? : -> Bool = -> { false },
+                             aborted : -> Bool = -> { false },
                              poll_interval : Time::Span = 100.milliseconds,
                              kill_grace_s : Int32 = 2) : {Process::Status, Bool, Bool}
         status_ch = Channel(Process::Status).new # sync: single waiter fiber; receiver always re-enters receive, never closed
         spawn { status_ch.send(process.wait) }
 
-        deadline = timeout_s ? Time.monotonic + timeout_s.seconds : nil
+        deadline = timeout_s ? Time.instant + timeout_s.seconds : nil
         timed_out = false
-        aborted = false
+        was_aborted = false
 
         loop do
           select
           when status = status_ch.receive
-            return {status, timed_out, aborted}
+            return {status, timed_out, was_aborted}
           when timeout(poll_interval)
-            if aborted?.call
-              aborted = true
+            if aborted.call
+              was_aborted = true
               break
             end
-            if deadline && Time.monotonic >= deadline
+            if deadline && Time.instant >= deadline
               timed_out = true
               break
             end
@@ -106,10 +106,10 @@ module H2code
         PROCESS_PORT.terminate(process)
         select
         when status = status_ch.receive
-          {status, timed_out, aborted}
+          {status, timed_out, was_aborted}
         when timeout(kill_grace_s.seconds)
           PROCESS_PORT.force_kill(process)
-          {status_ch.receive, timed_out, aborted}
+          {status_ch.receive, timed_out, was_aborted}
         end
       end
     end

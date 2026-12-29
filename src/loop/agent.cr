@@ -467,7 +467,7 @@ module H2code
 
           begin
             return @provider.chat(messages, tool_defs, sys_prompt,
-              aborted?: -> { @abort_controller.aborted? }) do |part|
+              aborted: -> { @abort_controller.aborted? }) do |part|
               case part
               when LLM::TextPart
                 on_event.call(Event.text_delta(part.text))

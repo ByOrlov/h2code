@@ -40,7 +40,7 @@ module H2code
       @sorted_visible : Array(Tools::AgentTaskInfo) = [] of Tools::AgentTaskInfo
       @list_scroll : Int32 = 0
       @pending_stop_task_id : String?
-      @pending_stop_until : Time::Span?
+      @pending_stop_until : Time::Instant?
       @flash_message : String?
       @tail_output : String?
       @tail_loading : Bool = false
@@ -133,7 +133,7 @@ module H2code
       private def pending_stop_active? : Bool
         return false if @pending_stop_task_id.nil?
         return false unless limit = @pending_stop_until
-        Time.monotonic > limit ? (clear_pending_stop; false) : true
+        Time.instant > limit ? (clear_pending_stop; false) : true
       end
 
       private def emit_select : Nil
@@ -213,7 +213,7 @@ module H2code
           return
         end
         @pending_stop_task_id = task.task_id
-        @pending_stop_until = Time.monotonic + STOP_CONFIRM_TIMEOUT_MS.milliseconds
+        @pending_stop_until = Time.instant + STOP_CONFIRM_TIMEOUT_MS.milliseconds
       end
 
       private def open_output : Nil

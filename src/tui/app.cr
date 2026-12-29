@@ -76,7 +76,7 @@ module H2code
       # main loop: a turn that ignores the abort (e.g. the network died
       # mid-request and the provider read never returned) must not lock the
       # UI in "Cancelling..." forever. Cleared on turn_end / start_turn.
-      @cancel_requested_at : Time::Span? = nil
+      @cancel_requested_at : Time::Instant? = nil
       @is_compacting : Bool = false
       @defer_user_messages : Bool = false
       @compaction_msg : Message? = nil
@@ -112,7 +112,7 @@ module H2code
       # When true, a terminal-exec (sudo) session owns the screen — skip TUI
       # rendering so it doesn't clobber the alt-screen output.
       property? terminal_exec_active : Bool = false
-      @last_render : Time::Span = Time.monotonic
+      @last_render : Time::Instant = Time.instant
       # Serializes rendering across fibers. STDOUT writes can yield to the
       # scheduler (when the kernel write buffer is full), so without this guard
       # the main render loop and the event/render_now path interleave separate
@@ -170,7 +170,7 @@ module H2code
       # renderer's sole data source (render_bg_task_lines).
       @bg_running_tasks : Array(Tools::AgentTaskInfo) = [] of Tools::AgentTaskInfo
       # Monotonic timestamp of the last background-task poll (run loop).
-      @last_bg_poll : Time::Span? = nil
+      @last_bg_poll : Time::Instant? = nil
       @exit_confirm : Bool = false
       @exit_key : String = "CTRL+C"
       @current_step : Int32 = 0
@@ -182,7 +182,7 @@ module H2code
       @voice_msg_idx : Int32? = nil
       @voice_recording : Bool = false
       @voice_level : Float64 = 0.0
-      @voice_started_at : Time::Span? = nil
+      @voice_started_at : Time::Instant? = nil
       @voice_engine : String = ""
       # Duration frozen at stop: shown on the transcribing frame so the
       # recording block keeps its two-line height (an active-zone shrink
@@ -194,7 +194,7 @@ module H2code
       property voice_presence : Transcription::VoicePresencePort = Transcription::VoicePresencePort.default
       # Monotonic timestamp of the last plain Space press, used by the
       # double-Space voice trigger (see InputController#handle_key).
-      @last_space_at : Time::Span? = nil
+      @last_space_at : Time::Instant? = nil
 
       # Command state
       @show_command_hints : Bool = false
@@ -550,7 +550,7 @@ module H2code
       # notify the host. Repeated presses keep the FIRST timestamp so mashing
       # the key cannot postpone the watchdog indefinitely.
       private def request_cancel : Nil
-        @cancel_requested_at = Time.monotonic if @cancel_requested_at.nil?
+        @cancel_requested_at = Time.instant if @cancel_requested_at.nil?
         @status = "Cancelling..."
         @dirty = true
         @on_cancel.try(&.call)
@@ -591,7 +591,7 @@ module H2code
       end
 
       # Poll-side of the cancel watchdog, called from the main run loop.
-      private def check_cancel_watchdog!(now : Time::Span) : Nil
+      private def check_cancel_watchdog!(now : Time::Instant) : Nil
         return unless @agent_busy
         requested = @cancel_requested_at || return
         force_cancel! if (now - requested) >= CANCEL_FORCE_TIMEOUT
@@ -671,7 +671,7 @@ module H2code
             handle_key(key)
           end
 
-          now = Time.monotonic
+          now = Time.instant
           elapsed = (now - @last_render).total_milliseconds
 
           # Poll the background-task registry (~4x/sec): unlike CI observers,

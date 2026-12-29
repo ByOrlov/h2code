@@ -17,7 +17,7 @@ private class NetworkDropProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &_block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     raise IO::Error.new("Broken pipe")
   end
@@ -48,12 +48,12 @@ private class StallOnceProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     seen_keys << prompt_cache_key
     @calls += 1
     raise H2code::LLM::StreamTimeoutError.new(60) if @calls == 1
-    @inner.chat(messages, tools, system_prompt, aborted?) { |p| block.call(p) }
+    @inner.chat(messages, tools, system_prompt, aborted) { |p| block.call(p) }
   end
 end
 
@@ -75,7 +75,7 @@ private class FinishObservingProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @observe.try(&.call)
     block.call(H2code::LLM::TextPart.new("ok"))
@@ -898,10 +898,10 @@ private class RecordingProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @captured << messages.map(&.dup)
-    @inner.chat(messages, tools, system_prompt, aborted?) { |p| block.call(p) }
+    @inner.chat(messages, tools, system_prompt, aborted) { |p| block.call(p) }
   end
 end
 
@@ -947,10 +947,10 @@ private class PromptCaptureProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @captured_system_prompts << system_prompt
-    @inner.chat(messages, tools, system_prompt, aborted?) { |p| block.call(p) }
+    @inner.chat(messages, tools, system_prompt, aborted) { |p| block.call(p) }
   end
 end
 
@@ -976,11 +976,11 @@ private class ChatCountingProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @chat_count += 1
     @captured_system_prompts << system_prompt
-    @inner.chat(messages, tools, system_prompt, aborted?) { |p| block.call(p) }
+    @inner.chat(messages, tools, system_prompt, aborted) { |p| block.call(p) }
   end
 end
 
@@ -1004,7 +1004,7 @@ private class TextOnlyRejectingProvider < H2code::LLM::Provider
   end
 
   def chat(messages : Array(H2code::LLM::Message), tools : Array(H2code::LLM::ToolDefinition)?,
-           system_prompt : String? = nil, aborted? : -> Bool = -> { false },
+           system_prompt : String? = nil, aborted : -> Bool = -> { false },
            &block : H2code::LLM::MessagePart ->) : H2code::LLM::StepResult
     @attempts += 1
     if @attempts == 1

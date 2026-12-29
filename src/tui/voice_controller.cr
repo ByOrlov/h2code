@@ -102,7 +102,7 @@ module H2code
         end
 
         client = Transcription::Client.from_config(cfg)
-        started_at = Time.monotonic
+        started_at = Time.instant
         msg = Message.new("tool", "")
         msg.tool_call_id = "voice-#{Time.utc.to_unix_ms}"
         msg.tool_name = RECORDING_TOOL
@@ -173,7 +173,7 @@ module H2code
         case evt.type
         when "started"
           @voice_recording = true
-          @voice_started_at = Time.monotonic
+          @voice_started_at = Time.instant
           @dirty = true
         when "level"
           @voice_level = evt.rms
@@ -238,7 +238,7 @@ module H2code
       # Milliseconds since the current recording started (monotonic clock).
       def voice_elapsed_ms : Int64
         return 0_i64 unless start = @voice_started_at
-        ((Time.monotonic - start).total_milliseconds).to_i64.clamp(0_i64..)
+        ((Time.instant - start).total_milliseconds).to_i64.clamp(0_i64..)
       end
     end
   end

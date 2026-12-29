@@ -374,7 +374,7 @@ module H2code
       # same path as handle_key.
       def handle_space_tap(key : KeyEvent) : Bool
         return false if !key.key.char? || key.char != ' ' || key.ctrl? || key.alt?
-        now = Time.monotonic
+        now = Time.instant
         last = @last_space_at
         if last && (now - last).total_milliseconds <= DOUBLE_SPACE_MS &&
            @editor.char_before_cursor == ' '

@@ -69,7 +69,7 @@ class CancelWatchdogApp < H2code::TUI::App
   end
 
   def watchdog : Nil
-    check_cancel_watchdog!(Time.monotonic)
+    check_cancel_watchdog!(Time.instant)
   end
 
   # Simulate the cancel having been requested `seconds` ago.

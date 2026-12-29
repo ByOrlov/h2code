@@ -121,13 +121,13 @@ module H2code
         # The tool result replaces the automatic completion notification.
         obs.claimed = true
 
-        deadline = Time.monotonic + timeout.seconds
+        deadline = Time.instant + timeout.seconds
         while obs.pending?
           if abort_check.call
             obs.claimed = false
             return ToolResult.error("[interrupted by user]")
           end
-          break if Time.monotonic >= deadline
+          break if Time.instant >= deadline
           sleep POLL_INTERVAL
         end
 

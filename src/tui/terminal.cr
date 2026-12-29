@@ -218,13 +218,13 @@ module H2code
 
           data = String::Builder.new
           slice = Bytes.new(4096)
-          deadline = Time.monotonic + PROBE_TIMEOUT
+          deadline = Time.instant + PROBE_TIMEOUT
           loop do
             n = LibC.read(STDIN.fd, slice.to_unsafe, slice.size)
             data.write(slice[0, n]) if n > 0
             cols, _ = Terminal.extract_dsr_replies(data.to_s)
             break if cols.size >= candidates.size
-            break if Time.monotonic >= deadline
+            break if Time.instant >= deadline
             sleep 2.milliseconds
           end
 

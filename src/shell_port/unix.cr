@@ -72,7 +72,7 @@ module H2code
       (ENV["PATH"]? || "").split(':').each do |dir|
         next if dir.empty?
         candidate = File.join(dir, "bash")
-        return candidate if File.file?(candidate) && File.executable?(candidate)
+        return candidate if File.file?(candidate) && File::Info.executable?(candidate)
       end
       nil
     end

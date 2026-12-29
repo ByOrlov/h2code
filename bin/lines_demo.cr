@@ -43,7 +43,7 @@ def cursor_row : Int32?
 
     # Read the reply: \e[<row>;<col>R
     buf = [] of UInt8
-    start = Time.monotonic
+    start = Time.instant
     loop do
       byte = uninitialized UInt8[1]
       n = LibC.read(fd, byte, 1)
@@ -51,7 +51,7 @@ def cursor_row : Int32?
         buf << byte[0]
         break if byte[0] == 'R'.ord
       end
-      break if (Time.monotonic - start).total_milliseconds > 500
+      break if (Time.instant - start).total_milliseconds > 500
     end
 
     # Restore original termios
