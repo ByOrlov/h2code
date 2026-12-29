@@ -85,6 +85,24 @@ module H2code
         @dirty = true
       end
 
+      # "N steps, N tools" tail shared by the Done and the cut-off status lines.
+      private def turn_summary : String
+        step_word = @current_step == 1 ? "step" : "steps"
+        tool_word = @turn_tool_count == 1 ? "tool" : "tools"
+        "#{@current_step} #{step_word}, #{@turn_tool_count} #{tool_word}"
+      end
+
+      # Why the reply is incomplete, keyed by the provider's stop reason:
+      # "incomplete" is a stream that closed without a finish signal (set by
+      # OpenAIChatProvider#chat), "length" an answer cut at the token limit.
+      private def incomplete_turn_status(stop_reason : String) : String
+        if stop_reason == "length"
+          H2code.t("status.turn_cut_at_limit")
+        else
+          H2code.t("status.turn_incomplete")
+        end
+      end
+
       def on_event(event : Loop::Event) : Nil
         @render_pending &+= 1
         case event.type
@@ -300,6 +318,10 @@ module H2code
           @cancel_requested_at = nil
           @is_compacting = false
           @defer_user_messages = false
+          # A last step that streamed only thinking (stream died before any
+          # text) leaves its live preview in the active zone; migrate it to
+          # the log so no frozen "thinking..." spinner sits under the status.
+          finalize_streaming_thinking
           stop_spinner
           # An in-flight /merge resolves here: auto-clean a fully merged
           # worktree and switch the tools back to the main checkout.
@@ -310,11 +332,17 @@ module H2code
           if event.is_error?
             @agent_status = AgentStatus::Error
             @status = H2code.t("status.interrupted")
+          elsif (sr = event.stop_reason) && sr.in?("incomplete", "length")
+            # The reply is cut off (stream ended without a finish signal /
+            # token limit) — never paint that as "Done". The status line is
+            # transient, so the transcript also gets a persistent line.
+            @agent_status = AgentStatus::Error
+            @status = incomplete_turn_status(sr) + " · " + turn_summary
+            emit_to_log(Message.new("error", @status))
+            invalidate_log_cache!
           else
             @agent_status = AgentStatus::Done
-            step_word = @current_step == 1 ? "step" : "steps"
-            tool_word = @turn_tool_count == 1 ? "tool" : "tools"
-            @status = "Done · #{@current_step} #{step_word}, #{@turn_tool_count} #{tool_word}"
+            @status = "Done · " + turn_summary
           end
           @status_tracker.try(&.transition!(Notify::AgentStatus::Done, H2code.t("status.turn_complete")))
           @status_tracker.try(&.transition!(Notify::AgentStatus::Idle))
@@ -554,42 +582,51 @@ module H2code
       end
 
       def request_approval(tool_name : String, args : String, danger : String?) : Permission::ApprovalChoice
-        @approval_pending = ApprovalRequest.new(tool_name, args, danger)
-        @agent_status = AgentStatus::Waiting
-        @status = "Waiting for approval: #{tool_name}"
-        @dirty = true
-        @status_tracker.try(&.transition!(Notify::AgentStatus::InputRequired,
-          H2code.t("ui.approval_required"), tool_name))
-        select
-        when choice = @approval_channel.receive
-          @approval_pending = nil
-          @agent_status = AgentStatus::Busy
-          @status = thinking_status
+        # Serialized with request_sudo_approval: concurrent requests (a
+        # background bash task + the main turn) would otherwise FIFO-mispair
+        # on the shared channel — the first receiver hid the popup while the
+        # second stayed parked forever (audit finding). A second requester
+        # queues on this lock instead of on the channel.
+        @approval_serial.synchronize do
+          @approval_pending = ApprovalRequest.new(tool_name, args, danger)
+          @agent_status = AgentStatus::Waiting
+          @status = "Waiting for approval: #{tool_name}"
           @dirty = true
-          @status_tracker.try(&.transition!(Notify::AgentStatus::Working))
-          choice
+          @status_tracker.try(&.transition!(Notify::AgentStatus::InputRequired,
+            H2code.t("ui.approval_required"), tool_name))
+          select
+          when choice = @approval_channel.receive
+            @approval_pending = nil
+            @agent_status = AgentStatus::Busy
+            @status = thinking_status
+            @dirty = true
+            @status_tracker.try(&.transition!(Notify::AgentStatus::Working))
+            choice
+          end
         end
       end
 
       SUDO_APPROVAL_OPTIONS = ["Allow once", "Always allow", "Deny"]
 
       def request_sudo_approval(command : String) : Tools::Bash::SudoApprovalChoice
-        @sudo_approval_pending = command
-        @sudo_approval_list.show("Sudo command requires approval", SUDO_APPROVAL_OPTIONS)
-        @sudo_approval_list.selected = 0
-        @agent_status = AgentStatus::Waiting
-        @status = "Waiting for sudo approval"
-        @dirty = true
-        @status_tracker.try(&.transition!(Notify::AgentStatus::InputRequired,
-          H2code.t("ui.approval_required"), "Bash (sudo)"))
-        choice = @sudo_approval_channel.receive
-        @sudo_approval_list.hide
-        @sudo_approval_pending = nil
-        @agent_status = AgentStatus::Busy
-        @status = thinking_status
-        @dirty = true
-        @status_tracker.try(&.transition!(Notify::AgentStatus::Working))
-        choice
+        @approval_serial.synchronize do
+          @sudo_approval_pending = command
+          @sudo_approval_list.show("Sudo command requires approval", SUDO_APPROVAL_OPTIONS)
+          @sudo_approval_list.selected = 0
+          @agent_status = AgentStatus::Waiting
+          @status = "Waiting for sudo approval"
+          @dirty = true
+          @status_tracker.try(&.transition!(Notify::AgentStatus::InputRequired,
+            H2code.t("ui.approval_required"), "Bash (sudo)"))
+          choice = @sudo_approval_channel.receive
+          @sudo_approval_list.hide
+          @sudo_approval_pending = nil
+          @agent_status = AgentStatus::Busy
+          @status = thinking_status
+          @dirty = true
+          @status_tracker.try(&.transition!(Notify::AgentStatus::Working))
+          choice
+        end
       end
 
       # Launch a structured multi-question prompt. Mirrors TS

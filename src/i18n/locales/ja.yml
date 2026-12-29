@@ -18,6 +18,8 @@ ja:
     working: "処理中"
     idle: "アイドル"
     interrupted: "ユーザーにより中断されました"
+    turn_incomplete: "応答が不完全です — ストリームが終了シグナルなしで途切れました"
+    turn_cut_at_limit: "応答が途切れました — モデルがトークン上限に達しました"
   errors:
     no_provider: "エラー: プロバイダーが設定されていません。"
     setup_hint: "ターミナルで `h2code` を一度実行して対話式セットアップを行うか、以下を設定してください:"

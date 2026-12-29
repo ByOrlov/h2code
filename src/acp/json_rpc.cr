@@ -1,4 +1,5 @@
 require "json"
+require "../sync"
 
 module H2code
   module Acp
@@ -38,33 +39,58 @@ module H2code
       end
     end
 
-    # Bidirectional JSON-RPC 2.0 frame over stdin/stdout.
+    # One mailbox item for the writer actor: an outbound JSON-RPC message.
+    # `slot` receives an error envelope when the write fails (reverse-RPC
+    # requests only); `ack` is delivered once the write completed, so the
+    # send_* helpers stay synchronous without blocking the actor.
+    private struct Outbound
+      getter json : String
+      getter id : Int32
+      getter slot : Sync::Slot(JSON::Any)?
+      getter ack : Sync::Slot(Nil)?
+
+      def initialize(@json : String, @id : Int32, @slot : Sync::Slot(JSON::Any)? = nil,
+                     @ack : Sync::Slot(Nil)? = nil)
+      end
+    end
+
+    # Bidirectional JSON-RPC 2.0 frame over stdin/stdout, rebuilt on the Sync
+    # actor discipline after the concurrency audit.
     #
     # The ACP server is both a JSON-RPC *server* (receives requests from the IDE,
     # sends responses) and a JSON-RPC *client* (sends reverse-RPC requests like
     # `session/request_permission` and waits for responses).
     #
     # - Inbound requests/notifications → dispatched to the `handler` block.
-    # - Inbound responses → correlated by id and delivered to the waiting caller.
-    # - Outbound messages → serialized through a Mutex (STDOUT is shared).
-    class JsonRpc
+    # - Inbound responses → correlated by id and delivered into the waiting
+    #   caller's buffered `Sync::Slot`: a response for an already-timed-out
+    #   caller is dropped, never parked — the reader fiber cannot wedge (the
+    #   audited HIGH: one late reply froze the whole ACP connection).
+    # - Outbound messages → serialized through the writer actor, the only
+    #   fiber that touches STDOUT. The old writer mutex held across the pipe
+    #   write is gone, so `close()` can never hang behind an in-flight write.
+    #   A failed write resolves its caller (and every other pending caller)
+    #   with an error envelope instead of leaving orphans that would hang
+    #   `fail_pending` forever.
+    class JsonRpc < Sync::GenServer(Outbound, Nil, Nil)
       DEFAULT_REVERSE_RPC_TIMEOUT = 120.seconds
+      WRITE_ACK_TIMEOUT           = 5.seconds
 
-      @writer_lock = Mutex.new
+      @pending_calls : Hash(Int32, Sync::Slot(JSON::Any)) = {} of Int32 => Sync::Slot(JSON::Any)
       @pending_lock = Mutex.new
-      @pending = {} of Int32 => Channel(JSON::Any)
       @next_id = Atomic(Int32).new(1)
       @closed = false
       @closed_lock = Mutex.new
 
       def initialize(@input : IO = STDIN, @output : IO = STDOUT)
+        super()
       end
 
       # Main read loop. Reads newline-delimited JSON from input, parses each
       # line as JSON-RPC 2.0, and dispatches:
       #   - Requests (has "id" + "method") → handler
       #   - Notifications (has "method", no "id") → handler
-      #   - Responses (has "id", no "method") → deliver to pending channel
+      #   - Responses (has "id", no "method") → deliver to pending slot
       #
       # The handler is called in the reader fiber; long-running handlers should
       # spawn their own fibers so the reader doesn't block.
@@ -103,7 +129,7 @@ module H2code
         env["jsonrpc"] = JSON::Any.new("2.0")
         env["id"] = JSON::Any.new(id.to_i64)
         env["result"] = result
-        write_json(env)
+        enqueue(env)
       end
 
       def send_response(id : Int32, result : Hash) : Nil
@@ -119,7 +145,7 @@ module H2code
         env["jsonrpc"] = JSON::Any.new("2.0")
         env["id"] = JSON::Any.new(id.to_i64)
         env["error"] = JSON::Any.new(err)
-        write_json(env)
+        enqueue(env)
       end
 
       # For notifications (no id) we can't send an error response, so we just
@@ -135,11 +161,7 @@ module H2code
         env["jsonrpc"] = JSON::Any.new("2.0")
         env["method"] = JSON::Any.new(method)
         env["params"] = params if params
-        write_json(env)
-      end
-
-      def send_notification(method : String, params : Hash) : Nil
-        send_notification(method, JSON.parse(params.to_json))
+        enqueue(env)
       end
 
       # --- Outbound: reverse-RPC requests (block until response) ---
@@ -148,27 +170,23 @@ module H2code
                   timeout : Time::Span = DEFAULT_REVERSE_RPC_TIMEOUT) : JSON::Any
         raise ReverseRpcError.new(-1, "ACP connection closed") if closed?
 
-        id = next_id
-        ch = Channel(JSON::Any).new
-        @pending_lock.synchronize { @pending[id] = ch }
+        slot = Sync::Slot(JSON::Any).new
+        id = @pending_lock.synchronize do
+          raise ReverseRpcError.new(-1, "ACP connection closed") if @closed
+          i = @next_id.add(1)
+          @pending_calls[i] = slot
+          i
+        end
 
-        write_json(build_request_envelope(id, method, params))
+        cast(Outbound.new(build_request_envelope(id, method, params).to_json, id, slot))
 
-        result = select
-        when r = ch.receive
-          r
-        when timeout(timeout)
-          @pending_lock.synchronize { @pending.delete(id) }
+        result = slot.wait(timeout)
+        if result.nil?
+          @pending_lock.synchronize { @pending_calls.delete(id) }
           raise ReverseRpcError.new(-1, "Reverse-RPC '#{method}' timed out after #{timeout.total_seconds}s")
         end
 
-        if err = result["error"]?
-          code = err["code"]?.try(&.as_i?).try(&.to_i) || -1
-          msg = err["message"]?.try(&.to_s) || "ACP error"
-          raise ReverseRpcError.new(code, "#{method}: #{msg}")
-        end
-
-        result["result"]? || JSON.parse("null")
+        resolve_response(result, method)
       end
 
       # --- Lifecycle ---
@@ -180,13 +198,10 @@ module H2code
       def close : Nil
         @closed_lock.synchronize { @closed = true }
         fail_pending("ACP connection closed")
+        stop(5.seconds)
       end
 
       # --- Internals ---
-
-      private def next_id : Int32
-        @next_id.add(1)
-      end
 
       private def build_request_envelope(id : Int32, method : String, params : JSON::Any?) : Hash(String, JSON::Any)
         env = {} of String => JSON::Any
@@ -197,37 +212,78 @@ module H2code
         env
       end
 
-      private def write_json(hash : Hash(String, JSON::Any)) : Nil
-        json = hash.to_json
-        @writer_lock.synchronize do
-          @output.puts(json)
-          @output.flush
+      # Queue a message for the writer actor and wait for the write to land
+      # (bounded). Best-effort, like the old write_json: a dead pipe drops
+      # the message silently once `@closed` is set.
+      private def enqueue(env : Hash(String, JSON::Any)) : Nil
+        return if closed?
+        ack = Sync::Slot(Nil).new
+        cast(Outbound.new(env.to_json, 0, nil, ack))
+        ack.wait(WRITE_ACK_TIMEOUT)
+      end
+
+      private def resolve_response(result : JSON::Any, method : String) : JSON::Any
+        if err = result["error"]?
+          code = err["code"]?.try(&.as_i?).try(&.to_i) || -1
+          msg = err["message"]?.try(&.to_s) || "ACP error"
+          raise ReverseRpcError.new(code, "#{method}: #{msg}")
         end
-      rescue ex : IO::Error
-        @closed_lock.synchronize { @closed = true }
+
+        result["result"]? || JSON.parse("null")
+      end
+
+      private def error_envelope(message : String) : JSON::Any
+        inner = {
+          "code"    => JSON::Any.new(-32000_i64),
+          "message" => JSON::Any.new(message),
+        } of String => JSON::Any
+        JSON::Any.new({"error" => JSON::Any.new(inner)} of String => JSON::Any)
+      end
+
+      private def fail_pending(message : String) : Nil
+        envelope = error_envelope(message)
+        slots = @pending_lock.synchronize do
+          vals = @pending_calls.values
+          @pending_calls.clear
+          vals
+        end
+        slots.each(&.deliver(envelope))
       end
 
       private def deliver_response(msg : JSON::Any) : Nil
         id = msg["id"]?
         return unless id && (id_int = id.as_i?)
-        ch = @pending_lock.synchronize { @pending.delete(id_int) }
-        ch.try(&.send(msg))
-      end
-
-      private def fail_pending(message : String) : Nil
-        channels = @pending_lock.synchronize do
-          vals = @pending.values
-          @pending.clear
-          vals
-        end
-        err = JSON.parse(%({"error":{"code":-32000,"message":#{message.inspect}}}))
-        channels.each(&.send(err))
+        slot = @pending_lock.synchronize { @pending_calls.delete(id_int) }
+        # Buffered(1) + idempotent deliver: a response for a caller that
+        # already timed out is dropped — the reader cannot wedge here.
+        slot.try(&.deliver(msg))
       end
 
       private def parse?(line : String) : JSON::Any?
         JSON.parse(line)
       rescue JSON::ParseException
         nil
+      end
+
+      # --- Actor side: the only fiber that writes to STDOUT ---
+
+      def handle_cast(request : Outbound) : Nil
+        begin
+          @output.puts(request.json)
+          @output.flush
+        rescue ex : IO::Error
+          # The pipe is dead: fail this caller (if any) and every other
+          # pending reverse-RPC promptly, instead of 120s timeouts.
+          @closed_lock.synchronize { @closed = true }
+          fail_pending("ACP connection closed")
+        end
+        request.ack.try(&.deliver(nil))
+      end
+
+      # The protocol is cast-only: reverse-RPC replies arrive via the reader
+      # fiber into the pending slots. Satisfies the abstract handler.
+      def handle_call(request : Outbound) : Nil
+        handle_cast(request)
       end
     end
   end

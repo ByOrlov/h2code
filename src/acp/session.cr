@@ -61,7 +61,7 @@ module H2code
 
         @cancelled = false
 
-        result_channel = Channel(JSON::Any).new
+        result_channel = Channel(JSON::Any).new # sync: sole receiver cannot leave before receive; guarded sends
         @prompt_result = result_channel
 
         spawn(name: "acp-prompt-#{@id}") do

@@ -47,7 +47,7 @@ module H2code
 
       def initialize(@config : Config::Config, @home : String,
                      @oauth : LLM::OAuthCredentials?)
-        @rpc = JsonRpc.new
+        @rpc = JsonRpc.start
       end
 
       def run : Nil

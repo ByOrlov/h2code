@@ -63,7 +63,7 @@ module H2code
                           grace_timeout : Time::Span = GRACE_TIMEOUT_SECONDS.seconds,
                           &block : -> ToolResult) : ToolResult
       # Internal channel payload: either a result or an exception to re-raise.
-      channel = Channel({ToolResult?, Exception?}).new
+      channel = Channel({ToolResult?, Exception?}).new # sync: closer is the sole receiver; orphan send rescues ClosedError
 
       spawn do
         result, exc = begin

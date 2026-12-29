@@ -18,6 +18,8 @@ zh:
     working: "工作中"
     idle: "空闲"
     interrupted: "被用户中断"
+    turn_incomplete: "回复未完成 — 流在没有结束信号的情况下中断"
+    turn_cut_at_limit: "回复被截断 — 模型达到了 token 上限"
   errors:
     no_provider: "错误：未配置提供商。"
     setup_hint: "在终端中运行一次 `h2code` 进行交互式设置，或设置："

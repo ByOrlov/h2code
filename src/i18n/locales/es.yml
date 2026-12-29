@@ -18,6 +18,8 @@ es:
     working: "Trabajando"
     idle: "Inactivo"
     interrupted: "Interrumpido por el usuario"
+    turn_incomplete: "Respuesta incompleta: el flujo terminó sin señal de finalización"
+    turn_cut_at_limit: "Respuesta truncada: el modelo alcanzó el límite de tokens"
   errors:
     no_provider: "Error: No hay proveedor configurado."
     setup_hint: "Ejecute `h2code` una vez en una terminal para configurarlo de forma interactiva, o establezca:"

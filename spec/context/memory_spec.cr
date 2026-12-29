@@ -119,6 +119,35 @@ describe H2code::Context::Memory do
     mem.token_count.should eq(estimate)
   end
 
+  # Regression: the usage figure used to survive only until the next add_*,
+  # which recomputed from the conversation alone — dropping the system prompt
+  # and tool schemas the provider had counted. On a 32k local backend the gauge
+  # then read "8.7k/32k (28%)" while the real prompt sat at ~30k.
+  it "keeps the wire overhead learned from usage across later appends" do
+    mem = H2code::Context::Memory.new
+    mem.add_user("hello world")
+
+    mem.update_token_count_from_usage(1500, 30)
+    mem.add_assistant("a" * 400) # ~100 estimated tokens
+    mem.add_tool_result("c1", "b" * 400)
+
+    # Conversation-only estimate would be ~200; with the ~1.5k overhead
+    # learned from the API the gauge must still sit around 1.7k.
+    mem.token_count.should be > 1600
+    mem.token_count.should be < 1800
+  end
+
+  it "near_limit? sees the wire overhead, not just the conversation" do
+    mem = H2code::Context::Memory.new
+    mem.max_context_tokens = 1600
+    mem.add_user("hello world")
+    mem.near_limit?.should be_false
+
+    mem.update_token_count_from_usage(1500, 30)
+
+    mem.near_limit?.should be_true
+  end
+
   it "detects near limit" do
     mem = H2code::Context::Memory.new
     mem.max_context_tokens = 10

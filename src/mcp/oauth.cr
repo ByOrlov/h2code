@@ -376,8 +376,12 @@ module H2code
       # Bind a one-shot callback server on a random free port. `expected_state`
       # is validated against the `state` query param on each callback request.
       private def self.start_callback_server(expected_state : String) : CallbackHandle
-        code_ch = Channel(String).new
-        error_ch = Channel(String).new
+        # Buffered(1) + best-effort sends: a duplicate or late callback
+        # (browser retry, second tab, prefetch) must not park its handler
+        # fiber on an unbuffered rendezvous with a receiver that already
+        # left (audit finding 8).
+        code_ch = Channel(String).new(1)
+        error_ch = Channel(String).new(1)
 
         server = HTTP::Server.new do |context|
           params = context.request.query_params
@@ -388,21 +392,31 @@ module H2code
           if ctx_error
             context.response.status_code = 400
             context.response.puts "Authorization error: #{ctx_error}"
-            error_ch.send("Authorization error: #{ctx_error}") rescue nil
+            select
+            when error_ch.send("Authorization error: #{ctx_error}")
+            else
+              nil # flow already ended — drop
+            end
             next
           end
 
           if ctx_state != expected_state
             context.response.status_code = 400
             context.response.puts "State mismatch"
-            error_ch.send("OAuth callback: state mismatch") rescue nil
+            # No channel send: browsers prefetch the redirect URL without
+            # params — a stray request must not abort the flow waiting for
+            # the real code. Only the timeout ends the flow (audit finding 9).
             next
           end
 
           if ctx_code
             context.response.status_code = 200
             context.response << "Authorization complete. You can close this tab."
-            code_ch.send(ctx_code) rescue nil
+            select
+            when code_ch.send(ctx_code)
+            else
+              nil # flow already ended — drop
+            end
             next
           end
 

@@ -123,6 +123,20 @@ module H2code
       # process is SIGTERM'd, then SIGKILL'd after `SIGTERM_GRACE_S`. When
       # `aborted?` fires the process is killed the same way so an ESC
       # interrupt tears the search down immediately.
+      # Best-effort drain of a copier channel: normally the copier finished
+      # right after the process died; a grandchild holding the pipe can
+      # outlive the grace, in which case the abandoned copier's send lands
+      # in the buffer and the fiber exits on its own, and we proceed without
+      # the tail (rg was already killed — the tail is capped partial output).
+      private def self.drain_text(done : Channel(String)) : String
+        select
+        when text = done.receive
+          text
+        when timeout(2.seconds)
+          ""
+        end
+      end
+
       def self.run(args : Array(String), *, chdir : String? = nil,
                    timeout_s : Int32 = DEFAULT_TIMEOUT_S,
                    aborted? : -> Bool = -> { false }) : Result
@@ -142,36 +156,31 @@ module H2code
 
         stdout_buf = IO::Memory.new
         stderr_buf = IO::Memory.new
-        stdout_done = Channel(Nil).new
-        stderr_done = Channel(Nil).new
+        # Each copier owns its buffer and hands the text over via a
+        # buffered(1) channel: the drain timeout below can abandon a slow
+        # copier (a grandchild holding the pipe), and the old shared
+        # IO::Memory was then read concurrently with the copier — torn reads,
+        # plus each copier parked forever on an unbuffered send (audit).
+        stdout_done = Channel(String).new(1)
+        stderr_done = Channel(String).new(1)
 
         spawn do
-          copy_capped(process.output, stdout_buf, MAX_OUTPUT_BYTES)
-          stdout_done.send(nil)
+          buf = IO::Memory.new
+          copy_capped(process.output, buf, MAX_OUTPUT_BYTES)
+          stdout_done.send(buf.to_s)
         end
 
         spawn do
-          copy_capped(process.error, stderr_buf, MAX_STDERR_BYTES)
-          stderr_done.send(nil)
+          buf = IO::Memory.new
+          copy_capped(process.error, buf, MAX_STDERR_BYTES)
+          stderr_done.send(buf.to_s)
         end
 
         status, timed_out, _aborted = Tool.wait_for_exit(
           process, timeout_s, aborted?, kill_grace_s: SIGTERM_GRACE_S)
 
-        # Drain remaining streams before reading buffers.
-        select
-        when stdout_done.receive
-        when timeout(2.seconds)
-          # best-effort drain; move on
-        end
-        select
-        when stderr_done.receive
-        when timeout(2.seconds)
-          # best-effort drain; move on
-        end
-
-        stdout_text = stdout_buf.to_s
-        stderr_text = stderr_buf.to_s
+        stdout_text = drain_text(stdout_done)
+        stderr_text = drain_text(stderr_done)
         # If we hit the byte cap mid-stream, `copy_capped` stopped reading and
         # the process may still be writing; treat as truncated.
         buffer_truncated = stdout_text.bytesize >= MAX_OUTPUT_BYTES

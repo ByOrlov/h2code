@@ -63,6 +63,11 @@ module H2code
       property phase : String = ""
       property item_text : String = ""
       property subagent_ticks : Int32 = 0
+      # TurnEnd payload: the last step's stop reason when the turn ended with
+      # a result (nil when cancelled or errored out first). The TUI reads it
+      # to flag an incomplete finish ("incomplete" / "length") instead of
+      # painting a cut-off reply as "Done".
+      property stop_reason : String? = nil
 
       def initialize(@type : EventType)
       end
@@ -175,10 +180,13 @@ module H2code
       # Emitted exactly once at the end of a turn (whether it completed
       # normally, was cancelled, or errored out). The TUI uses this to drain
       # queued messages — see App#on_event. `cancelled` is true when the turn
-      # ended via UserCancellationError / Agent#cancel.
-      def self.turn_end(cancelled : Bool = false) : Event
+      # ended via UserCancellationError / Agent#cancel. `stop_reason` is the
+      # final step's finish signal (TurnResult#stop_reason), nil when there
+      # is no result to report.
+      def self.turn_end(cancelled : Bool = false, stop_reason : String? = nil) : Event
         e = new(EventType::TurnEnd)
         e.is_error = cancelled
+        e.stop_reason = stop_reason
         e
       end
 

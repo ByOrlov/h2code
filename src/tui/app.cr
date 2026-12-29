@@ -87,12 +87,14 @@ module H2code
       # The turn callback normally installed by `run`; a property so tests
       # and embedded drivers can install one without entering the event loop.
       property run_turn_cb : (String, Bool, Array(LLM::ContentPart)? -> Nil)? = nil
+
       # True while the main TUI loop is live. Background supervisors (the
       # network auto-resume fiber) check it before delivering prompts into
       # an already-shut-down UI.
       def running? : Bool
         @running
       end
+
       # Media pasted into the input box (Ctrl+V). Placeholders in the editor
       # text resolve against this store on submit — see MediaAttachmentStore.
       property media_store : MediaAttachmentStore = MediaAttachmentStore.new
@@ -267,12 +269,19 @@ module H2code
 
       # Approval state
       @approval_pending : ApprovalRequest?
-      @approval_channel = Channel(Permission::ApprovalChoice).new
+      # Buffered(1): a synthetic Deny delivered by force_cancel! must land
+      # even if the parked receiver has not re-entered receive yet, and the
+      # send must never park the watchdog fiber (audit finding).
+      @approval_channel = Channel(Permission::ApprovalChoice).new(1)
+      # Serializes the two approval rendezvous (see EventController): a
+      # second requester queues on this lock instead of FIFO-mispairing on
+      # the shared channel.
+      @approval_serial = Mutex.new
       # Sudo approval popup: a SelectList shown when a sudo command needs
       # interactive approval. Blocks the agent fiber on this channel.
       @sudo_approval_list : SelectList
       @sudo_approval_pending : String? = nil
-      @sudo_approval_channel = Channel(Tools::Bash::SudoApprovalChoice).new
+      @sudo_approval_channel = Channel(Tools::Bash::SudoApprovalChoice).new(1)
       # Notification subsystem: owns the current agent status and fans every
       # real transition out to the dispatcher. nil when notifications are
       # disabled (no dispatcher wired up) → transitions become no-ops.
@@ -557,6 +566,26 @@ module H2code
         @cancel_requested_at = nil
         emit_to_log(Message.new("error",
           H2code.t("status.forced_cancel", seconds: CANCEL_FORCE_TIMEOUT.total_seconds.to_i)))
+        # Resolve a pending modal: a turn fiber parked in request_approval
+        # never observes the abort flag, so after the force-cancel it would
+        # wake on the FIRST keypress — approving its stale tool while a
+        # fresh turn runs concurrently (audit finding). A synthetic Deny
+        # wakes the parked receiver, which pops the pending state itself.
+        # select/else: nothing parked → drop (the buffer holds at most one
+        # Deny, so repeated force-cancels cannot pile up stale answers).
+        if @approval_pending
+          select
+          when @approval_channel.send(Permission::ApprovalChoice::Deny)
+          else
+            nil
+          end
+        elsif @sudo_approval_pending
+          select
+          when @sudo_approval_channel.send(Tools::Bash::SudoApprovalChoice::Deny)
+          else
+            nil
+          end
+        end
         on_event(Loop::Event.turn_end(true))
         @dirty = true
       end

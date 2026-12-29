@@ -8,7 +8,7 @@ module TgBot
   # pushed event frames (`{"ev":…}`) are dispatched in order to a
   # dispatcher fiber so a slow consumer never stalls the socket reader.
   class SessionLink
-    getter sid : String           # short id (session dir basename prefix)
+    getter sid : String # short id (session dir basename prefix)
     getter session_dir : String
 
     @sock : UNIXSocket
@@ -124,14 +124,20 @@ module TgBot
         raise "link closed" if @closed
         @sock << payload.to_json << '\n'
         @sock.flush
-        select
-        when reply = @replies.receive
-          unless reply["ok"]?.try(&.as_bool?)
-            raise "op #{op} failed: #{reply["error"]?.try(&.to_s) || "unknown error"}"
+        begin
+          select
+          when reply = @replies.receive
+            unless reply["ok"]?.try(&.as_bool?)
+              raise "op #{op} failed: #{reply["error"]?.try(&.to_s) || "unknown error"}"
+            end
+            reply
+          when timeout(timeout)
+            raise "op #{op} timed out"
           end
-          reply
-        when timeout(timeout)
-          raise "op #{op} timed out"
+        rescue Channel::ClosedError
+          # close() landed while this op was parked — the link is gone, not
+          # an error envelope (audit: fiber died on the unguarded receive).
+          raise "link closed"
         end
       end
     end
@@ -141,7 +147,14 @@ module TgBot
         next if line.strip.empty?
         frame = JSON.parse(line)
         if frame["ev"]?
-          @events.send(frame)
+          # Bounded drop: a stalled event consumer (Telegram API latency)
+          # must not stall the reader — it would stall reply correlation
+          # too. A close() racing the send raises ClosedError, caught below.
+          select
+          when @events.send(frame)
+          when timeout(1.second)
+            # drop the frame rather than deadlock replies
+          end
         else
           select
           when @replies.send(frame)
@@ -152,6 +165,8 @@ module TgBot
       end
     rescue ex : IO::Error | Socket::Error
       @closed = true
+    rescue Channel::ClosedError
+      # close() raced a send — the loop simply ends; ensure below flags it.
     ensure
       @closed = true
     end

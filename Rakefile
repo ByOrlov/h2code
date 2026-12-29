@@ -493,6 +493,26 @@ desc "Check locale integrity: valid YAML, key parity with en.yml, duplicate keys
 task :i18n_check => "i18n:check"
 
 # ---------------------------------------------------------------------------
+# Unbuffered-channel audit (delegates to scripts/channel_check.cr) — the
+# static half of the Sync channel discipline (src/sync.cr): every raw
+# Channel(X).new must state a buffer size or carry an explicit '# sync:'
+# marker, the contract established by the 0f9bcd1 race fix.
+# ---------------------------------------------------------------------------
+
+namespace :sync do
+  desc "Check src/ for unbuffered Channel(X).new sites without an explicit '# sync:' marker"
+  task :check do
+    puts "▶ Checking channel concurrency discipline".colorize(:blue)
+    sh "crystal run scripts/channel_check.cr --warnings none --no-color" do |ok, _res|
+      abort "sync check failed" unless ok
+    end
+  end
+end
+
+desc "Check src/ for unbuffered Channel(X).new sites without an explicit '# sync:' marker (alias of sync:check)"
+task :sync_check => "sync:check"
+
+# ---------------------------------------------------------------------------
 # Ripgrep detection check (delegates to scripts/rg_check.cr) — verifies rg is
 # found via PATH entries and the Homebrew/cargo fallbacks, including the
 # minimal-PATH case common on macOS (GUI/launchd parent without Homebrew dirs).

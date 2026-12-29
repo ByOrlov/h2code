@@ -64,7 +64,7 @@ module H2code
         planned = plan_calls(tool_calls, &on_event)
 
         approved = planned.select(&.status.approved?)
-        channel = Channel(ToolBatchResult).new
+        channel = Channel(ToolBatchResult).new # sync: exactly N sends for N receives, never closed
 
         approved.each do |pc|
           spawn do

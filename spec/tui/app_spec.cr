@@ -273,6 +273,69 @@ describe H2code::TUI::App do
     app.@dirty.should be_true
   end
 
+  # Regression: a stream that died without a finish signal used to end the
+  # turn as a plain "✓ Done · N steps, N tools" — the cut-off reply looked
+  # like a finished one. turn_end now carries the final stop reason and the
+  # status line must say so, with a persistent transcript line.
+  it "flags an incomplete turn instead of painting it as Done" do
+    H2code::I18n.activate("en")
+    app = BusyApp.new
+    app.set_busy(true)
+    app.on_event(H2code::Loop::Event.step_begin(9))
+    13.times { |i| app.on_event(H2code::Loop::Event.tool_call_start("c#{i}", "Bash", "{}")) }
+
+    app.on_event(H2code::Loop::Event.turn_end(false, stop_reason: "incomplete"))
+
+    app.@agent_status.should eq(H2code::TUI::AgentStatus::Error)
+    app.@status.should contain("Reply incomplete")
+    app.@status.should contain("9 steps, 13 tools")
+    app.@status.should_not contain("Done")
+    errors = app.@messages.select { |m| m.role == "error" }
+    errors.size.should eq(1)
+    errors.first.content.should eq(app.@status)
+  end
+
+  it "flags a reply cut at the token limit with the limit wording" do
+    H2code::I18n.activate("en")
+    app = BusyApp.new
+    app.set_busy(true)
+
+    app.on_event(H2code::Loop::Event.turn_end(false, stop_reason: "length"))
+
+    app.@agent_status.should eq(H2code::TUI::AgentStatus::Error)
+    app.@status.should contain("token limit")
+  end
+
+  it "keeps the Done status for a genuine end_turn" do
+    H2code::I18n.activate("en")
+    app = BusyApp.new
+    app.set_busy(true)
+    app.on_event(H2code::Loop::Event.step_begin(2))
+    5.times { |i| app.on_event(H2code::Loop::Event.tool_call_start("c#{i}", "Bash", "{}")) }
+
+    app.on_event(H2code::Loop::Event.turn_end(false, stop_reason: "end_turn"))
+
+    app.@agent_status.should eq(H2code::TUI::AgentStatus::Done)
+    app.@status.should eq("Done · 2 steps, 5 tools")
+    app.@messages.select { |m| m.role == "error" }.should be_empty
+  end
+
+  it "migrates a thinking-only last step out of the active zone on turn_end" do
+    H2code::I18n.activate("en")
+    app = BusyApp.new
+    app.set_busy(true)
+    app.on_event(H2code::Loop::Event.thinking_delta("What"))
+
+    app.@streaming_thinking.should eq("What")
+
+    app.on_event(H2code::Loop::Event.turn_end(false, stop_reason: "incomplete"))
+
+    # No frozen "thinking..." preview left in the active zone: the reasoning
+    # is a permanent transcript entry now.
+    app.@streaming_thinking.should eq("")
+    app.@messages.select { |m| m.role == "thinking" }.map(&.content).should contain("What")
+  end
+
   # Regression: an exception raised inside the run_turn fiber (e.g. a store
   # append failing before the agent loop's begin/ensure) must not leave the
   # app stuck in Busy — the safety net reports the error and runs the

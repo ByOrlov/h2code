@@ -1,4 +1,5 @@
 require "base64"
+require "../process_port"
 
 module H2code
   module Tools
@@ -528,14 +529,24 @@ module H2code
             input: Process::Redirect::Close,
             output: Process::Redirect::Pipe,
             error: Process::Redirect::Pipe)
-          status_ch = Channel(Process::Status).new
+          status_ch = Channel(Process::Status).new(1)
           spawn { status_ch.send(proc.wait) }
           status = select
           when s = status_ch.receive
             s
           when timeout(RUN_TIMEOUT_S.seconds)
-            proc.terminate rescue nil
-            status_ch.receive
+            # Same escalation ladder as Tool.wait_for_exit / grep: port-routed
+            # terminate (Windows tree-kill), grace, force kill. A magick that
+            # ignores SIGTERM used to be the only kill phase, so the bare
+            # receive hung forever (audit finding).
+            ::H2code::ProcessPort.default.terminate(proc)
+            select
+            when s = status_ch.receive
+              s
+            when timeout(2.seconds)
+              ::H2code::ProcessPort.default.force_kill(proc)
+              status_ch.receive
+            end
           end
           return nil unless status.success?
           return nil unless File.exists?(out_path)

@@ -153,6 +153,10 @@ module H2code
         # compaction inside the same turn (tiny window still near the limit
         # after the dump) must not re-arm it.
         compaction_nudge_sent = false
+        # Same bound for the incomplete-finish nudge in normal mode (see the
+        # tool-less finish branch below): nonstop may nudge every time, a
+        # normal turn gets exactly one.
+        incomplete_nudge_sent = false
 
         # The begin/ensure wraps the ENTIRE turn body (including context setup
         # and injection) so turn_end is guaranteed no matter where an exception
@@ -241,13 +245,17 @@ module H2code
                 end
               end
 
-              # Nonstop mode: the step ended without tool calls, but the
-              # finish looks like a glitch (stream died without a terminal
-              # chunk, output cut at the token limit, or an entirely empty
-              # response). Nudge the model to continue — the autonomous
-              # equivalent of the user typing "continue". Each nudge
-              # consumes a step, so max_steps bounds the loop.
-              if nonstop? && incomplete_finish?(step_result)
+              # A tool-less finish that looks like a glitch (stream died
+              # without a terminal chunk, output cut at the token limit, or
+              # an entirely empty response) is nudged to continue — the
+              # autonomous equivalent of the user typing "continue". Each
+              # nudge consumes a step, so max_steps bounds the loop.
+              # Nonstop mode nudges every time; a normal turn exactly once,
+              # so a backend that keeps cutting the stream ends the turn
+              # with stop_reason "incomplete" (surfaced by the TUI as a
+              # broken reply) instead of looping — or ending silently.
+              if incomplete_finish?(step_result) && (nonstop? || !incomplete_nudge_sent)
+                incomplete_nudge_sent = true
                 @context.add_user(NONSTOP_NUDGE)
                 on_event.call(Event.user_message(NONSTOP_NUDGE))
                 next
@@ -286,7 +294,7 @@ module H2code
         ensure
           @busy = false
           auto_exit_swarm_mode
-          on_event.call(Event.turn_end(cancelled))
+          on_event.call(Event.turn_end(cancelled, stop_reason: return_value.try(&.stop_reason)))
         end
 
         return_value || raise "return_value should not be nil after run_turn"

@@ -43,7 +43,7 @@ module H2code::Acp
       permission = H2code::Permission::Manager.new(H2code::Permission::Mode::Yolo)
       agent = H2code::Loop::Agent.new(provider, memory, tools, permission)
       store = H2code::Session::Store.new(File.join(dir, "session"))
-      rpc = JsonRpc.new(IO::Memory.new, IO::Memory.new)
+      rpc = JsonRpc.start(IO::Memory.new, IO::Memory.new)
       session = Session.new("s1", agent, store, rpc, "system")
       yield session, tools, store
     end

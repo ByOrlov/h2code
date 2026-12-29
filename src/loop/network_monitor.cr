@@ -30,7 +30,7 @@ require "socket"
   @[Link("System")]
   private lib LibDarwinNotify
     fun notify_register_file_descriptor(name : UInt8*, notify_fd : Int32*,
-                                         flags : Int32, out_token : Int32*) : UInt32
+                                        flags : Int32, out_token : Int32*) : UInt32
     fun notify_cancel(token : Int32) : UInt32
   end
 {% end %}
@@ -43,18 +43,18 @@ require "socket"
   # struct fields are UInt16/UInt32 — so the call sites cast explicitly.
   private lib LibNetlink
     AF_NETLINK    = 16
-    SOCK_RAW      = 3
-    NETLINK_ROUTE = 0
+    SOCK_RAW      =  3
+    NETLINK_ROUTE =  0
 
-    RTMGRP_LINK         = 0x1
-    RTMGRP_IPV4_IFADDR  = 0x10
-    RTMGRP_IPV4_ROUTE   = 0x40
-    RTMGRP_IPV6_IFADDR  = 0x100
+    RTMGRP_LINK        =   0x1
+    RTMGRP_IPV4_IFADDR =  0x10
+    RTMGRP_IPV4_ROUTE  =  0x40
+    RTMGRP_IPV6_IFADDR = 0x100
 
     struct SockAddrNL
       nl_family : UInt16
-      nl_pad    : UInt16
-      nl_pid    : UInt32
+      nl_pad : UInt16
+      nl_pid : UInt32
       nl_groups : UInt32
     end
   end
@@ -110,13 +110,18 @@ module H2code
       # cycle stays capped.
       RESUME_BUDGET_RESET_AFTER = 5.minutes
 
-      getter changed : Channel(Nil)
       getter state : NetworkState = NetworkState::On
       @resume_count = 0
       @last_resume_at : Time::Span? = nil
+      # One wakeup channel per parked waiter: a single OS event must wake
+      # ALL of them (the turn supervisor and subagent supervisors can be
+      # parked concurrently). The old shared unbuffered channel handed the
+      # event to exactly one receiver — the rest stayed parked until the
+      # next network flap or Esc (audit finding).
+      @waiters = [] of Channel(Nil)
+      @waiters_lock = Mutex.new
 
-      def initialize(@changed : Channel(Nil) = Channel(Nil).new, *,
-                     backend : Bool = true)
+      def initialize(*, backend : Bool = true)
         # True when a platform event source is live. When it is not (the
         # registration failed), wait calls fall back to the one-shot probe
         # and never park — a process must never hang on an event that
@@ -193,15 +198,54 @@ module H2code
         return false unless @available
 
         on_wait.call
-        loop do
+        wakeup = register_waiter
+        begin
+          loop do
+            select
+            when wakeup.receive
+              return true
+            when timeout(ABORT_POLL_INTERVAL)
+              return true if consume_flag_event?
+              return false if abort.try(&.aborted?)
+            end
+          end
+        ensure
+          unregister_waiter(wakeup)
+        end
+      end
+
+      private def register_waiter : Channel(Nil)
+        w = Channel(Nil).new(1)
+        @waiters_lock.synchronize { @waiters << w }
+        w
+      end
+
+      private def unregister_waiter(w : Channel(Nil)) : Nil
+        @waiters_lock.synchronize { @waiters.delete(w) }
+      end
+
+      # Fan the event out to every currently parked waiter. Channels are
+      # buffered(1), so a send can never block; a waiter that already left
+      # leaves its undelivered signal to the GC.
+      private def broadcast : Nil
+        snapshot = @waiters_lock.synchronize { @waiters.dup }
+        snapshot.each do |w|
           select
-          when @changed.receive
-            return true
-          when timeout(ABORT_POLL_INTERVAL)
-            return true if consume_flag_event?
-            return false if abort.try(&.aborted?)
+          when w.send(nil)
+          else
+            nil # already signalled
           end
         end
+      end
+
+      # Inject a synthetic network-change event — the same fan-out the OS
+      # backends run on their file-descriptor reads. Test hook (and a
+      # future programmatic trigger). Note: with no parked waiter the
+      # event is dropped, matching OS semantics — a flap nobody waits for
+      # is not retained; a waiter that arms after the flap recovers via
+      # the one-shot probe.
+      def inject_event : Nil
+        broadcast
       end
 
       private def can_auto_resume? : Bool
@@ -239,11 +283,7 @@ module H2code
               begin
                 bytes = io.read(buf)
                 break if bytes == 0
-                begin
-                  @changed.send nil
-                rescue Channel::ClosedError
-                  break
-                end
+                broadcast
               rescue IO::Error
                 break
               end
@@ -256,7 +296,7 @@ module H2code
       {% if flag?(:linux) %}
         private def start_linux : Bool
           fd = LibC.socket(LibNetlink::AF_NETLINK.to_i64!, LibNetlink::SOCK_RAW.to_i64!,
-                           LibNetlink::NETLINK_ROUTE.to_i64!)
+            LibNetlink::NETLINK_ROUTE.to_i64!)
           return false if fd < 0
 
           addr = LibNetlink::SockAddrNL.new
@@ -264,7 +304,7 @@ module H2code
           addr.nl_groups = (LibNetlink::RTMGRP_LINK | LibNetlink::RTMGRP_IPV4_IFADDR |
                             LibNetlink::RTMGRP_IPV4_ROUTE | LibNetlink::RTMGRP_IPV6_IFADDR).to_u32!
           if LibC.bind(fd, pointerof(addr).as(LibC::Sockaddr*),
-                       sizeof(LibNetlink::SockAddrNL).to_u64!) < 0
+               sizeof(LibNetlink::SockAddrNL).to_u64!) < 0
             LibC.close(fd)
             return false
           end
@@ -276,11 +316,7 @@ module H2code
               begin
                 bytes = io.read(buf)
                 break if bytes == 0
-                begin
-                  @changed.send nil
-                rescue Channel::ClosedError
-                  break
-                end
+                broadcast
               rescue IO::Error
                 break
               end

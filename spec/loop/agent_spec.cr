@@ -151,12 +151,20 @@ describe H2code::Loop::Agent do
     memory.messages.last.text.should eq("all done here")
   end
 
-  it "ends the turn on an incomplete finish when nonstop mode is off" do
+  it "normal mode nudges once on an incomplete finish, then ends the turn" do
+    # Both steps end without a finish signal (stream cut). The first gets
+    # the single per-turn nudge; the second is honored as the real end and
+    # reported via stop_reason instead of looping or ending silently.
     provider = H2code::LLM::MockProvider.new([
       H2code::LLM::MockStep.new(
         parts: [H2code::LLM::TextPart.new("partial answ")] of H2code::LLM::MessagePart,
         stop_reason: "incomplete",
         text: "partial answ",
+      ),
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("still cut")] of H2code::LLM::MessagePart,
+        stop_reason: "incomplete",
+        text: "still cut",
       ),
     ])
     memory = H2code::Context::Memory.new
@@ -164,11 +172,52 @@ describe H2code::Loop::Agent do
     permission = H2code::Permission::Manager.new(H2code::Permission::Mode::Yolo)
     agent = H2code::Loop::Agent.new(provider, memory, tools, permission)
 
-    result = agent.run_turn("hi", nil) { }
+    events = [] of H2code::Loop::Event
+    result = agent.run_turn("hi", nil) { |e| events << e }
 
     result.stop_reason.should eq("incomplete")
-    result.steps.should eq(1)
+    result.steps.should eq(2)
     agent.last_finish_reason.should eq("incomplete")
+
+    nudges = events.select { |e| e.type.user_message? }
+                   .map(&.text)
+                   .select(&.==(H2code::Loop::Agent::NONSTOP_NUDGE))
+    nudges.size.should eq(1)
+
+    # The cut-off reaches the TUI: turn_end carries the final stop reason.
+    turn_ends = events.select(&.type.turn_end?)
+    turn_ends.size.should eq(1)
+    turn_ends.first.stop_reason.should eq("incomplete")
+    turn_ends.first.is_error?.should be_false
+  end
+
+  it "normal mode recovers when the nudged step finishes normally" do
+    provider = H2code::LLM::MockProvider.new([
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("partial answ")] of H2code::LLM::MessagePart,
+        stop_reason: "incomplete",
+        text: "partial answ",
+      ),
+      H2code::LLM::MockStep.new(
+        parts: [H2code::LLM::TextPart.new("all done")] of H2code::LLM::MessagePart,
+        stop_reason: "end_turn",
+        text: "all done",
+      ),
+    ])
+    memory = H2code::Context::Memory.new
+    tools = H2code::Tools::Registry.new
+    permission = H2code::Permission::Manager.new(H2code::Permission::Mode::Yolo)
+    agent = H2code::Loop::Agent.new(provider, memory, tools, permission)
+
+    events = [] of H2code::Loop::Event
+    result = agent.run_turn("hi", nil) { |e| events << e }
+
+    result.stop_reason.should eq("end_turn")
+    result.steps.should eq(2)
+    memory.messages.map(&.text).should contain(H2code::Loop::Agent::NONSTOP_NUDGE)
+
+    turn_ends = events.select(&.type.turn_end?)
+    turn_ends.first.stop_reason.should eq("end_turn")
   end
 
   it "nonstop mode nudges and continues after an incomplete finish" do

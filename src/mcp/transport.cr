@@ -1,4 +1,5 @@
 require "../process_port"
+require "../sync"
 
 module H2code
   module Mcp
@@ -78,18 +79,25 @@ module H2code
           # Give the server a brief grace window, then force-kill so a hung
           # child never pins the agent process open. `Process#wait` cannot be
           # used in a `select` directly, so race it against a timer channel.
+          # One waiter fiber owns `wait`, and the channel is buffered(1): the
+          # force-kill path used to spawn a second waiter on the same
+          # `process.wait` and could park the survivor's send forever with no
+          # receiver left (audit finding — a leaked fiber per force-killed
+          # server). Now the loser simply exits, the winner's send always
+          # lands in the buffer.
           port = ::H2code::ProcessPort.default
-          wait_ch = Channel(Process::Status).new
-          spawn { wait_ch.send(process.wait) rescue nil }
+          wait_ch = Sync.channel(Process::Status, 1)
+          spawn(name: "mcp-stdio-wait") { wait_ch.send(process.wait) rescue nil }
           select
           when wait_ch.receive
           when timeout(2.seconds)
             process.terminate rescue nil
-            spawn { wait_ch.send(process.wait) rescue nil } unless wait_ch.closed?
             select
             when wait_ch.receive
             when timeout(1.second)
               port.force_kill(process) rescue nil
+              # The waiter delivers the eventual SIGKILL status into the
+              # buffer and exits on its own — nobody waits on it here.
             end
           end
         end

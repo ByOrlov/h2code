@@ -218,7 +218,7 @@ module H2code
 
         # Connect configs that now match but are not yet connected.
         connected_names = @mutex.synchronize { @entries.keys }
-        done = Channel(Nil).new
+        done = Channel(Nil).new # sync: connect_one is total — one send per spawned connect
         spawned = 0
         @all_configs.each do |cfg|
           next unless cfg.matches_provider?(active_provider)

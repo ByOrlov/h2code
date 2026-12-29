@@ -78,7 +78,7 @@ module H2code
                              aborted? : -> Bool = -> { false },
                              poll_interval : Time::Span = 100.milliseconds,
                              kill_grace_s : Int32 = 2) : {Process::Status, Bool, Bool}
-        status_ch = Channel(Process::Status).new
+        status_ch = Channel(Process::Status).new # sync: single waiter fiber; receiver always re-enters receive, never closed
         spawn { status_ch.send(process.wait) }
 
         deadline = timeout_s ? Time.monotonic + timeout_s.seconds : nil

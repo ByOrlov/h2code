@@ -1,4 +1,5 @@
 require "uri"
+require "../sync"
 require "../tools/read_media"
 
 module H2code
@@ -80,7 +81,11 @@ module H2code
       # has no timeout parameter on this Crystal, so the child runs in a fiber
       # and the select abandons it (leaking until exit) once the deadline hits.
       def self.default_run(command : String, args : Array(String), timeout_ms : Int32) : {Bool, Bytes}
-        channel = Channel({Bool, Bytes}).new
+        # Buffered(1): when the select below times out, the spawned fiber's
+        # eventual send must land in the buffer and exit — on an unbuffered
+        # channel it parked forever, leaking the fiber plus its retained
+        # IO::Memory (up to MAX_READ_BYTES) per timed-out read.
+        channel = H2code::Sync.channel({Bool, Bytes}, 1)
         spawn do
           out_io = IO::Memory.new
           begin
@@ -164,7 +169,9 @@ module H2code
       private def run_with_env_timeout(command : String, args : Array(String),
                                        env : Hash(String, String)?, timeout_ms : Int32,
                                        &block : Bool, IO::Memory -> Bool) : Bool
-        channel = Channel(Bool).new
+        # Buffered(1) for the same reason as default_run: the timeout branch
+        # leaves the sender to finish alone.
+        channel = H2code::Sync.channel(Bool, 1)
         spawn do
           out_io = IO::Memory.new
           begin

@@ -17,7 +17,10 @@ module H2code
     # request. Bearer authentication is applied from the env var named by
     # `token_env`.
     class HttpTransport < Transport
-      @response_lines = Channel(String).new
+      # Reader owns the receive side; the only writer (the actor's
+      # write_line POST) rescues Channel::ClosedError, so a close landing
+      # mid-POST drops the late response instead of raising.
+      @response_lines = Channel(String).new # sync: close-mid-POST is rescued in write_line
       @session_id : String? = nil
       @closed = false
       @extra_headers : Hash(String, String)
@@ -47,9 +50,24 @@ module H2code
         content_type = (response.headers["Content-Type"]? || "").downcase
 
         if content_type.includes?("text/event-stream")
-          parse_sse(body).each { |data| @response_lines.send(data) }
+          # The client's close() closes @response_lines; a close landing
+          # mid-POST used to make the send raise Channel::ClosedError out of
+          # the write — the literal "MCP call failed: Channel is closed" from
+          # the audit. The transport is closing, so the late response is
+          # dropped instead (fail_pending has already resolved the callers).
+          parse_sse(body).each do |data|
+            begin
+              @response_lines.send(data)
+            rescue Channel::ClosedError
+              break
+            end
+          end
         elsif content_type.includes?("application/json") && !body.empty?
-          @response_lines.send(body)
+          begin
+            @response_lines.send(body)
+          rescue Channel::ClosedError
+            nil
+          end
         end
         # 202 Accepted with no body (typical for notifications): buffer
         # nothing — the reader fiber keeps blocking on `receive?`.

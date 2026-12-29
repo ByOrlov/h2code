@@ -302,8 +302,8 @@ module H2code
           error: Process::Redirect::Pipe,
         )
 
-        stdout_ch = Channel({String, Bool}).new
-        stderr_ch = Channel({String, Bool}).new
+        stdout_ch = Channel({String, Bool}).new # sync: copiers rescue IO::Error and still send; receiver sequential
+        stderr_ch = Channel({String, Bool}).new # sync: copiers rescue IO::Error and still send; receiver sequential
 
         spawn do
           buf = IO::Memory.new
@@ -317,7 +317,7 @@ module H2code
           stderr_ch.send({buf.to_s, truncated})
         end
 
-        status_ch = Channel(Process::Status).new
+        status_ch = Channel(Process::Status).new # sync: kill ladder always re-enters receive, never closed
         spawn { status_ch.send(process.wait) }
 
         deadline = Time.monotonic + DEFAULT_TIMEOUT_S.seconds

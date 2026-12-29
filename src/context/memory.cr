@@ -27,6 +27,10 @@ module H2code
       getter history : Array(ContextMessage) = [] of ContextMessage
       getter token_count : Int32 = 0
       property max_context_tokens : Int32 = 262144
+      # Wire overhead learned from the provider's usage (see
+      # `update_token_count_from_usage`): real prompt tokens minus the local
+      # estimate of the same history. Zero until the first usage report.
+      private property wire_overhead : Int32 = 0
 
       def add_user(content : String) : Nil
         @history << ContextMessage.new(LLM::Message.user(content))
@@ -116,14 +120,22 @@ module H2code
       end
 
       # Overwrite the token count with the authoritative figure reported by
-      # the provider's usage object (prompt + completion tokens). The local
-      # estimator used by `update_token_count` is only a stopgap between
-      # round-trips; once the API returns the real number it supersedes the
-      # estimate. A zero/non-positive value is ignored so a provider that
-      # reports no usage does not clobber the estimate.
+      # the provider's usage object (prompt + completion tokens), and remember
+      # what the local estimator missed: `prompt_tokens - estimate(history)` is
+      # the wire overhead — the system prompt and tool schemas, which the
+      # estimator never sees (a 20k-token system prompt + tools versus a
+      # 6-token "Привет"), plus the estimator's own bias for this tokenizer.
+      # Every later `update_token_count` adds that overhead back, so the gauge
+      # and `near_limit?` keep tracking the real prompt size between
+      # round-trips instead of collapsing back to the conversation-only
+      # estimate on the next add_* call. Re-derived after every completed
+      # step, so a provider/model switch self-corrects. A zero/non-positive
+      # prompt count is ignored so a provider that reports no usage does not
+      # clobber the estimate.
       def update_token_count_from_usage(prompt_tokens : Int32, completion_tokens : Int32) : Nil
-        total = prompt_tokens + completion_tokens
-        @token_count = total if total > 0
+        return unless prompt_tokens > 0
+        @wire_overhead = prompt_tokens - LLM::TokenCounter.estimate(messages)
+        @token_count = prompt_tokens + completion_tokens
       end
 
       def clear : Nil
@@ -154,8 +166,7 @@ module H2code
       end
 
       private def update_token_count : Nil
-        msgs = @history.map(&.message)
-        @token_count = LLM::TokenCounter.estimate(msgs)
+        @token_count = LLM::TokenCounter.estimate(@history.map(&.message)) + @wire_overhead
       end
 
       # Deep byte size of the conversation history — the main memory consumer.

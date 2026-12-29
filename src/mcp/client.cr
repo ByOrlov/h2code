@@ -23,7 +23,7 @@ module H2code
       def initialize(config : McpServerConfig, override_token : String? = nil)
         @name = config.name
         @transport = config.stdio? ? StdioTransport.new(config) : HttpTransport.new(config, override_token)
-        @rpc = JsonRpcClient.new(@transport)
+        @rpc = JsonRpcClient.start(@transport)
       end
 
       # For tests: inject a pre-built transport + rpc pair.

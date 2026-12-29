@@ -18,6 +18,8 @@ en:
     working: "Working"
     idle: "Idle"
     interrupted: "Interrupted by user"
+    turn_incomplete: "Reply incomplete — the stream ended without a finish signal"
+    turn_cut_at_limit: "Reply cut off — the model hit the token limit"
   errors:
     no_provider: "Error: No provider configured."
     setup_hint: "Run `h2code` once in a terminal to set up interactively, or set:"

@@ -189,7 +189,7 @@ module H2code
         process.input << json
         process.input.close
 
-        wait_ch = Channel(Process::Status).new
+        wait_ch = Channel(Process::Status).new # sync: one sender, sequential receiver, never closed
         spawn { wait_ch.send(process.wait) }
 
         select

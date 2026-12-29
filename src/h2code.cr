@@ -19,6 +19,7 @@ require "./exception_handler"
 require "./process_port"
 require "./home_port"
 require "./worktree"
+require "./sync"
 require "./sandbox"
 require "./shell_port"
 require "./llm/types"
@@ -2598,8 +2599,8 @@ module H2code
         # into IO::Memory for the ToolResult.
         stdout_mem = IO::Memory.new
         stderr_mem = IO::Memory.new
-        done_out = Channel(Nil).new
-        done_err = Channel(Nil).new
+        done_out = Channel(Nil).new # sync: one send per tee fiber (rescued), sequential receiver
+        done_err = Channel(Nil).new # sync: one send per tee fiber (rescued), sequential receiver
 
         spawn do
           tee_capture(process.output, STDOUT, stdout_mem)
@@ -2648,8 +2649,8 @@ module H2code
       )
       process.input.close
 
-      stdout_ch = Channel(String).new
-      stderr_ch = Channel(String).new
+      stdout_ch = Channel(String).new # sync: one send per tee fiber (rescued), sequential receiver
+      stderr_ch = Channel(String).new # sync: one send per tee fiber (rescued), sequential receiver
 
       spawn { stdout_ch.send(capture_only(process.output)) }
       spawn { stderr_ch.send(capture_only(process.error)) }

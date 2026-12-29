@@ -12,14 +12,20 @@ describe H2code::Loop::NetworkMonitor do
 
   it "wakeups on a network-change event" do
     m = H2code::Loop::NetworkMonitor.new
-    spawn { m.changed.send nil }
+    spawn do
+      sleep 20.milliseconds # let wait_event arm and park
+      m.inject_event
+    end
     m.wait_event { }.should be_true
   end
 
   it "runs the on_wait callback only when actually parking" do
     m = H2code::Loop::NetworkMonitor.new
     called = false
-    spawn { m.changed.send nil }
+    spawn do
+      sleep 20.milliseconds # let wait_event arm and park
+      m.inject_event
+    end
     m.wait_event { called = true }
     called.should be_true
   end
@@ -52,7 +58,10 @@ describe H2code::Loop::NetworkMonitor do
       m = H2code::Loop::NetworkMonitor.new
 
       3.times do
-        spawn { m.changed.send nil }
+        spawn do
+          sleep 20.milliseconds # let wait_event arm and park
+          m.inject_event
+        end
         m.auto_resume? { }.should be_true
         m.state.should eq(H2code::Loop::NetworkState::On)
       end

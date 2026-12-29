@@ -1,5 +1,6 @@
 require "json"
 require "random/secure"
+require "../sync"
 require "./control_socket"
 require "../tools/ask_user_question"
 
@@ -13,9 +14,9 @@ module H2code
     # to connected clients and persists everything to the wire log exactly
     # like `run_headless` does.
     class ResidentSession
-      QUESTION_TIMEOUT = 30.minutes # same budget as the ACP question handler
-      APPROVAL_TIMEOUT = 5.minutes  # remote user unreachable → deny once
-      APPROVAL_ARGS_PREVIEW = 2000  # args can be megabytes (Edit/Write)
+      QUESTION_TIMEOUT      = 30.minutes # same budget as the ACP question handler
+      APPROVAL_TIMEOUT      = 5.minutes  # remote user unreachable → deny once
+      APPROVAL_ARGS_PREVIEW = 2000       # args can be megabytes (Edit/Write)
 
       getter question_timeout : Time::Span
       getter approval_timeout : Time::Span
@@ -44,7 +45,7 @@ module H2code
                      approval_timeout : Time::Span = APPROVAL_TIMEOUT)
         @question_timeout = question_timeout
         @approval_timeout = approval_timeout
-        @done = Channel(Nil).new
+        @done = H2code::Sync::Slot(Nil).new
       end
 
       def socket : ControlSocket
@@ -82,10 +83,13 @@ module H2code
       end
 
       # Block the main fiber until an exit is requested (op:exit / signal).
+      # Sync::Slot#wait parks safely: finish()'s deliver wakes it with nil
+      # — the old Channel(Nil)#receive raised Channel::ClosedError on every
+      # graceful exit (crash report + exit 1), the audited HIGH.
       def run(initial_prompt : String? = nil) : Nil
         socket.rebind(@store.session_dir)
         deliver(initial_prompt) if initial_prompt && !initial_prompt.strip.empty?
-        @done.receive
+        @done.wait
       end
 
       # --- Prompt intake (mirror of Acp::Session#deliver_external_prompt) ---
@@ -125,7 +129,7 @@ module H2code
                 spawn(name: "resident-network-resume") do
                   monitor = Loop::NetworkMonitor.instance
                   resumed = monitor.auto_resume?(@agent.abort_controller,
-                                                 @agent.provider.base_url) do
+                    @agent.provider.base_url) do
                     socket.emit("error", {"text" => JSON::Any.new(H2code.t("status.network_waiting"))})
                   end
                   next unless resumed
@@ -230,7 +234,10 @@ module H2code
 
       private def finish : Nil
         socket.close
-        @done.close
+        # deliver wakes the parked run() (and is idempotent for a second
+        # finish from turn_loop); close here would raise Channel::ClosedError
+        # in the parked receiver.
+        @done.deliver(nil)
       end
 
       # --- AskUserQuestion bridge (mirror of Acp::QuestionHandler) ---
@@ -254,10 +261,10 @@ module H2code
         return result unless answers.raw.is_a?(Hash)
         answers.as_h.each do |question, answer|
           result[question] = if (arr = answer.as_a?)
-                              arr.join(", ") { |v| v.to_s }
-                            else
-                              answer.to_s
-                            end
+                               arr.join(", ") { |v| v.to_s }
+                             else
+                               answer.to_s
+                             end
         end
         result
       end

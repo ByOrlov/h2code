@@ -45,6 +45,42 @@ module H2code
       end
     end
 
+    # Same contract as SmartLoopback but with manual control over response
+    # timing: writes are only captured, and the spec pushes canned responses
+    # via `answer`. Used to reproduce the audit's race windows.
+    class DeferredLoopback < Transport
+      @written = Channel(String).new(16)
+      @responses = Channel(String).new(16)
+      @closed = false
+
+      def write_line(json : String) : Nil
+        @written.send(json)
+      end
+
+      def read_line? : String?
+        @responses.receive?
+      end
+
+      # Block until the client wrote a request (a spec hanging here means
+      # the client never wrote).
+      def await_write : JSON::Any
+        JSON.parse(@written.receive)
+      end
+
+      def answer(json : String) : Nil
+        @responses.send(json)
+      end
+
+      def close : Nil
+        @closed = true
+        @responses.close
+      end
+
+      def closed? : Bool
+        @closed
+      end
+    end
+
     describe Mcp do
       # --------------------------------------------------------------------
       # Tool naming
@@ -322,7 +358,7 @@ module H2code
         it "correlates requests by id and returns the result" do
           t = SmartLoopback.new
           t.handlers["ping"] = ->(_p : JSON::Any) { JSON.parse(%({"pong": 1})) }
-          rpc = JsonRpcClient.new(t)
+          rpc = JsonRpcClient.start(t)
 
           result = rpc.call("ping")
           result["pong"].as_i.should eq(1)
@@ -338,7 +374,7 @@ module H2code
           t.handlers["boom"] = ->(_p : JSON::Any) {
             JSON.parse(%({"error":{"code":-32000,"message":"kaboom"}}))
           }
-          rpc = JsonRpcClient.new(t)
+          rpc = JsonRpcClient.start(t)
           expect_raises(RpcError, /kaboom/) do
             rpc.call("boom")
           end
@@ -346,11 +382,88 @@ module H2code
 
         it "sends notifications without an id" do
           t = SmartLoopback.new
-          rpc = JsonRpcClient.new(t)
+          rpc = JsonRpcClient.start(t)
           rpc.notify("notifications/initialized")
           msg = JSON.parse(t.captured.first)
           msg["method"].to_s.should eq("notifications/initialized")
           msg["id"]?.should be_nil
+        end
+
+        # Audit HIGH (0f9bcd1 follow-up): a response landing after the
+        # caller timed out used to park the reader fiber forever on an
+        # unbuffered send — every later call on the server timed out. The
+        # Sync::Slot deliver drops it, and the reader keeps serving.
+        it "drops a late response after the caller timed out and keeps serving" do
+          t = DeferredLoopback.new
+          rpc = JsonRpcClient.start(t)
+          outcome = Channel(JSON::Any | Exception).new(1)
+          spawn do
+            begin
+              outcome.send(rpc.call("slow", timeout: 100.milliseconds))
+            rescue ex : Exception
+              outcome.send(ex)
+            end
+          end
+          req = t.await_write
+          first = outcome.receive
+          first.should be_a(RpcError)
+          if err = first.as?(RpcError)
+            err.message.not_nil!.should contain("timed out")
+          end
+
+          t.answer(%({"jsonrpc":"2.0","id":#{req["id"].as_i},"result":{"late":true}}))
+          sleep 50.milliseconds # the reader dispatches (and drops) the late reply
+
+          # The reader must still be alive — a fresh call works end to end.
+          second = Channel(JSON::Any).new(1)
+          spawn do
+            second.send(rpc.call("fast"))
+          end
+          req2 = t.await_write
+          t.answer(%({"jsonrpc":"2.0","id":#{req2["id"].as_i},"result":{"pong":2}}))
+          second.receive["pong"].as_i.should eq(2)
+          rpc.close
+        end
+
+        # A close while a call is in flight must resolve the parked caller
+        # with an error envelope, never hang it or raise Channel::ClosedError.
+        it "fails in-flight calls with RpcError when closed" do
+          t = DeferredLoopback.new
+          rpc = JsonRpcClient.start(t)
+          outcome = Channel(JSON::Any | Exception).new(1)
+          spawn do
+            begin
+              outcome.send(rpc.call("long"))
+            rescue ex : Exception
+              outcome.send(ex)
+            end
+          end
+          t.await_write
+          sleep 20.milliseconds # let the caller park in slot.wait
+          rpc.close
+          first = outcome.receive
+          first.should be_a(RpcError)
+          rpc.closed?.should be_true
+        end
+
+        # Concurrent callers keep independent id-correlated replies (the
+        # concurrency the actor must not serialize away).
+        it "pairs concurrent calls by id" do
+          t = SmartLoopback.new
+          t.handlers["echo"] = ->(p : JSON::Any) { p }
+          rpc = JsonRpcClient.start(t)
+          replies = Channel({Int32, Int32}).new(5)
+          5.times do |i|
+            spawn do
+              res = rpc.call("echo", JSON.parse(%({"n":#{i}})))
+              replies.send({i, res["n"].as_i})
+            end
+          end
+          5.times do
+            i, n = replies.receive
+            n.should eq(i)
+          end
+          rpc.close
         end
       end
 
@@ -366,7 +479,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"text","text":"hello"}],"isError":false}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
 
           client.connect
           client.initialized?.should be_true
@@ -389,7 +502,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"text","text":"ok"},{"type":"image","mimeType":"image/png","data":"iVBOR"},{"type":"resource","resource":{"uri":"file:///a","text":"res-text"}}]}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("img", JSON.parse("{}"))
           res.text.should contain("ok")
@@ -404,7 +517,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"resource_link","uri":"https://example.com/img.png","mimeType":"image/png"}]}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("rl", JSON.parse("{}"))
           res.text.should contain("https://example.com/img.png")
@@ -417,7 +530,7 @@ module H2code
             JSON.parse(%({"protocolVersion":"2025-03-26","capabilities":{}}))
           }
           t.handlers["tools/list"] = ->(_p : JSON::Any) { JSON.parse(%({"tools":[]})) }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.negotiated_version.should be_nil
           client.connect
           client.negotiated_version.should eq("2025-03-26")
@@ -430,7 +543,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"resource","resource":{"uri":"file:///b","mimeType":"application/pdf","blob":"SEVMTE8="}}]}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("r", JSON.parse("{}"))
           res.text.should contain("data:application/pdf;base64,SEVMTE8=")
@@ -443,7 +556,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"text","text":"boom"}],"isError":true}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("f", JSON.parse("{}"))
           res.is_error?.should be_true
@@ -457,7 +570,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"toolResult":"legacy string result"}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("legacy", JSON.parse("{}"))
           res.text.should eq("legacy string result")
@@ -471,7 +584,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"toolResult":{"key":"val"}}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           res = client.call_tool("legacy", JSON.parse("{}"))
           res.text.should contain("key")
@@ -484,7 +597,7 @@ module H2code
           t.handlers["tools/list"] = ->(_p : JSON::Any) {
             JSON.parse(%({"tools":[{"name":"bad","description":"d","inputSchema":null},{"name":"arr","description":"d","inputSchema":[1,2]},{"name":"ok","description":"d","inputSchema":{"type":"object"}}]}))
           }
-          client = Client.new("test", t, JsonRpcClient.new(t))
+          client = Client.new("test", t, JsonRpcClient.start(t))
           client.connect
           defs = client.list_tools
           defs.size.should eq(3)
@@ -507,7 +620,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"text","text":"42"}]}))
           }
-          client = Client.new("srv", t, JsonRpcClient.new(t))
+          client = Client.new("srv", t, JsonRpcClient.start(t))
           proxy = McpProxyTool.new(
             "mcp__srv__echo", "srv", "echo", "d",
             JSON.parse(%({"type":"object"})), client)
@@ -841,7 +954,7 @@ module H2code
           t.handlers["tools/call"] = ->(_p : JSON::Any) {
             JSON.parse(%({"content":[{"type":"text","text":"#{("a" * (Output::MAX_OUTPUT_CHARS + 500))}"}]}))
           }
-          client = Client.new("srv", t, JsonRpcClient.new(t))
+          client = Client.new("srv", t, JsonRpcClient.start(t))
           proxy = McpProxyTool.new(
             "mcp__srv__chatty", "srv", "chatty", "d",
             JSON.parse(%({"type":"object"})), client)
@@ -860,7 +973,7 @@ module H2code
           tool = McpProxyTool.new("mcp__srv__echo", "srv", "echo", "d",
             JSON.parse(%({"type":"object"})),
             Client.new("srv", SmartLoopback.new,
-              JsonRpcClient.new(SmartLoopback.new)))
+              JsonRpcClient.start(SmartLoopback.new)))
           reg.register(tool)
           reg.get("mcp__srv__echo").should_not be_nil
           reg.unregister("mcp__srv__echo")
