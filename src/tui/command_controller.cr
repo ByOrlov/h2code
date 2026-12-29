@@ -183,7 +183,7 @@ module H2code
         end
         infos = H2code::Worktree.list(@home)
         candidates = infos.select do |info|
-          info.branch == id || info.branch == "#{H2code::Worktree::BRANCH_PREFIX}#{id}"
+          info.branch == id || info.branch == "#{H2code::Worktree.branch_prefix}#{id}"
         end
         if candidates.empty? && (index = id.to_i?) && index >= 1 && (info = infos[index - 1]?)
           candidates << info

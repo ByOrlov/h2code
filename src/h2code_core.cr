@@ -28,11 +28,13 @@ require "genagent/version_compare"
 require "genagent/worktree"
 
 module H2code
-  # Host configuration of the shard seams: H2Code's brand and data home
-  # (env `H2CODE_HOME`, default dir `~/.h2code`). Executed at load time —
-  # every host program requires this file before resolving any path.
-  GenAgent::Brand.product_name = "H2Code"
-  GenAgent::Home.configure(env: "H2CODE_HOME", dir: ".h2code")
+  # Host configuration of the shard seam: the agent name. Everything
+  # brand-scoped in genagent derives from it — product name in prompts, env
+  # namespace `H2CODE_*` (incl. `H2CODE_HOME`), data dir `~/.h2code`, fork
+  # branch prefix `h2code-`, remote `h2code-main`, skill tag. Executed at
+  # load time — every host program requires this file before resolving any
+  # path or env var.
+  GenAgent::Brand.configure("H2Code")
 
   alias Tools = GenAgent::Tools
   alias LLM = GenAgent::LLM
