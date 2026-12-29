@@ -34,7 +34,7 @@ module H2code
     property last_body : String? = nil
 
     def request(method : String, uri : URI, headers : HTTP::Headers,
-                body : String? = nil) : HTTP::Client::Response
+                body : String? = nil, timeout : Time::Span? = nil) : HTTP::Client::Response
       @last_uri = uri
       @last_headers = headers
       @last_body = body

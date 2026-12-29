@@ -231,6 +231,11 @@ module H2code
         @model
       end
 
+      # Bound for the non-streaming /models GET. A local backend that accepts
+      # TCP but never answers (model still loading) must fail fast — the model
+      # selector and the setup wizard run over this list.
+      MODEL_LIST_TIMEOUT = 10.seconds
+
       def fetch_models : Array(String)
         uri = URI.parse("#{@endpoint}/models")
 
@@ -238,7 +243,7 @@ module H2code
         apply_auth(headers)
         headers["Accept"] = "application/json"
 
-        response = @transport.request("GET", uri, headers)
+        response = @transport.request("GET", uri, headers, timeout: MODEL_LIST_TIMEOUT)
 
         if response.status_code != 200
           raise ApiError.new(response.status_code,
@@ -476,7 +481,7 @@ module H2code
           headers = HTTP::Headers.new
           apply_auth(headers)
           headers["Accept"] = "application/json"
-          response = @transport.request("GET", uri, headers)
+          response = @transport.request("GET", uri, headers, timeout: MODEL_LIST_TIMEOUT)
           return unless response.status_code == 200
 
           json = JSON.parse(response.body)

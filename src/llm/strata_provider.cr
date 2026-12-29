@@ -49,11 +49,17 @@ module H2code
         headers["Authorization"] = "Bearer #{token}" unless token.empty?
         headers["Accept"] = "application/json"
 
+        # Bounded hard: this discovery runs on the UI fiber (startup, /model
+        # switch, setup completion) — a backend that drops SYNs (firewall) or
+        # accepts TCP without answering (model loading) must degrade to nil
+        # within seconds, not stall the whole interface on the OS timeout.
+        timeout = 2.seconds
+
         # /health lives next to /v1: strip the API prefix from the endpoint.
         base = @endpoint.chomp("/")
         base = base.rchop("/v1") if base.ends_with?("/v1")
         begin
-          resp = @transport.request("GET", URI.parse("#{base}/health"), headers)
+          resp = @transport.request("GET", URI.parse("#{base}/health"), headers, timeout: timeout)
           if resp.status_code == 200
             limit = JSON.parse(resp.body)["max_context"]?.try(&.as_i?)
             return limit if limit && limit > 0
@@ -62,7 +68,7 @@ module H2code
         end
 
         begin
-          resp = @transport.request("GET", URI.parse("#{@endpoint}/models"), headers)
+          resp = @transport.request("GET", URI.parse("#{@endpoint}/models"), headers, timeout: timeout)
           if resp.status_code == 200
             data = JSON.parse(resp.body)["data"]?.try(&.as_a?)
             if entry = data.try(&.first?)

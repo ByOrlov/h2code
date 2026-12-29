@@ -28,9 +28,13 @@ module H2code
     end
 
     # Single-shot request whose full response fits in memory (GET /models,
-    # OAuth refresh, simple POSTs). Returns the complete response.
+    # OAuth refresh, simple POSTs). Returns the complete response. `timeout`
+    # bounds both connect and read when given — metadata calls (model lists,
+    # context discovery) pass it so an unreachable local backend fails fast
+    # instead of stalling the UI on the OS-level TCP timeout; the streaming
+    # chat path is unaffected.
     abstract def request(method : String, uri : URI, headers : HTTP::Headers,
-                         body : String? = nil) : HTTP::Client::Response
+                         body : String? = nil, timeout : Time::Span? = nil) : HTTP::Client::Response
 
     # Streaming request: yields the response and its body IO to the block so
     # the caller can read the SSE event stream. `session.close!` aborts the
@@ -48,8 +52,12 @@ module H2code
       end
 
       def request(method : String, uri : URI, headers : HTTP::Headers,
-                  body : String? = nil) : HTTP::Client::Response
+                  body : String? = nil, timeout : Time::Span? = nil) : HTTP::Client::Response
         client = @make_client.call(uri)
+        if t = timeout
+          client.connect_timeout = t
+          client.read_timeout = t
+        end
         begin
           client.exec(method, uri.request_target, headers, body)
         ensure

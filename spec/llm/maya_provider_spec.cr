@@ -7,7 +7,7 @@ class MayaOverflowTransport < H2code::HttpTransport
   property calls = 0
   property last_body : String? = nil
 
-  def request(method : String, uri : URI, headers : HTTP::Headers, body : String? = nil) : HTTP::Client::Response
+  def request(method : String, uri : URI, headers : HTTP::Headers, body : String? = nil, timeout : Time::Span? = nil) : HTTP::Client::Response
     HTTP::Client::Response.new(200, body: %({"data":[]}))
   end
 

@@ -320,7 +320,7 @@ private class CountingMockTransport < H2code::HttpTransport
   end
 
   def request(method : String, uri : URI, headers : HTTP::Headers,
-              body : String? = nil) : HTTP::Client::Response
+              body : String? = nil, timeout : Time::Span? = nil) : HTTP::Client::Response
     @request_count += 1
     if @request_count == 1
       resp_headers = HTTP::Headers.new
