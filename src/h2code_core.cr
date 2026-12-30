@@ -49,6 +49,14 @@ module H2code
   alias HomePort = GenAgent::HomePort
   alias ProcessPort = GenAgent::ProcessPort
   alias ShellPort = GenAgent::ShellPort
+
+  # Windows-only shell adapter: /bash uses it for the bash-detection seam
+  # (`bash_reference`, `detect_bash`). The shard defines the class only in
+  # win32 builds (shell_port/win32.cr is skip_file'd on other targets), so
+  # the alias is platform-gated the same way.
+  {% if flag?(:win32) %}
+    alias Win32ShellPort = GenAgent::Win32ShellPort
+  {% end %}
   alias Sandbox = GenAgent::Sandbox
   alias Worktree = GenAgent::Worktree
   alias Sync = GenAgent::Sync
