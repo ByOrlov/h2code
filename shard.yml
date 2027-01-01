@@ -46,12 +46,12 @@ binaries:
 dependencies:
   genagent:
     github: OrelSokolov/genagent.cr
-    # genagent's 0.2.0 release is tagged "0.2.0" (no "v" prefix). shards only
-    # recognizes version tags named "v<version>" (resolvers/git.cr builds the
-    # tag as "v#{version}"), so an unpinned/version constraint resolves the
-    # old v0.1.0 tag, which predates GenAgent::Brand.configure. Pin the tag
-    # until genagent re-releases with a v0.2.0 tag.
-    tag: "0.2.0"
+    # v0.2.1 (tagged with the "v" prefix, unlike 0.2.0) fixes the prompt
+    # render crash when AGENTS.md documents its own {{...}} templates
+    # ("Undefined template variables"). A version constraint resolves
+    # correctly now; the old tag pin existed only because 0.2.0 lacked
+    # the "v" prefix.
+    version: "~> 0.2.1"
   goban:
     github: soya-daizu/goban
   i18n:
